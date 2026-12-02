@@ -17,12 +17,14 @@ def _late_fees(bills: list[dict], front: str, label: str) -> Finding | None:
     if not bills or sum(fees) < 1:
         return None
     monthly = sum(fees) / len(bills)
+    few = len(bills) < 3  # média de poucas contas: estimativa, não certeza
     return Finding(
         front=front, kind="multas_conta", key=f"{front}:multas",
         title=f"Multas e juros por atraso na conta de {label}",
         description="Dinheiro que sai só por causa do atraso no pagamento.",
-        monthly=round(monthly, 2), confidence="alta", immediate=True,
-        calculation=[f"{brl(sum(fees))} em {len(bills)} conta(s) → {brl(monthly)}/mês"],
+        monthly=round(monthly, 2), confidence="media" if few else "alta", immediate=True,
+        calculation=[f"{brl(sum(fees))} em {len(bills)} conta(s) → {brl(monthly)}/mês"
+                     + (" (média de poucas contas; fica mais precisa a cada mês enviado)" if few else "")],
         actions=["Débito automático ou lembrete de vencimento"],
     )
 

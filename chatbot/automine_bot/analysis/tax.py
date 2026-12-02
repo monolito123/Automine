@@ -277,13 +277,15 @@ def late_fees(profile: dict) -> Finding | None:
     months = len({p.get("competencia") for p in profile["tax"].get("payments") or []
                   if (p.get("competencia") or "0000-00") >= start}) or 1
     monthly = total / max(months, 1)
+    few = months < 3  # média de poucas guias: estimativa, não certeza
     return Finding(
         front="tributario", kind="multas_impostos", key="tributario:multas_atraso",
         title="Multas e juros por pagar impostos em atraso",
         description="Parte do que você paga de imposto é multa e juros de atraso — dinheiro que dá para evitar.",
-        monthly=round(monthly, 2), confidence="alta", immediate=True,
+        monthly=round(monthly, 2), confidence="media" if few else "alta", immediate=True,
         calculation=[f"Multas e juros nos últimos 12 meses: {brl(total)} em {months} competência(s)",
-                     f"Média: {brl(monthly)}/mês"],
+                     f"Média: {brl(monthly)}/mês"
+                     + (" (média de poucas guias; fica mais precisa a cada mês enviado)" if few else "")],
         actions=["Lembretes automáticos de vencimento por aqui (já ativados)", "Débito automático das guias"],
         baseline={"media_mensal": round(monthly, 2)},
     )

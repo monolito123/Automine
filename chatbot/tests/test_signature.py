@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from conftest import CLIENT_CPF
-from pki import build_pki, make_person, to_p12
+from automine_bot.devtools.pki import build_pki, make_person, to_p12
 
 from automine_bot.contracts import signing
 from automine_bot.contracts.validation import (

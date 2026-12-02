@@ -218,6 +218,7 @@ class Realization(Base):
     amount: Mapped[float] = mapped_column(Float)
     method: Mapped[str] = mapped_column(String(20), default="manual")  # manual | medida | presumida
     note: Mapped[str | None] = mapped_column(Text)
+    invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id"), index=True)  # fatura que cobrou
     created_by: Mapped[str] = mapped_column(String(30), default="sistema")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 

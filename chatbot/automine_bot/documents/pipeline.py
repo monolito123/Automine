@@ -40,6 +40,12 @@ class Ingested:
         return KINDS.get(self.kind, KINDS["outro"]).label
 
 
+def _single_month(x: dict) -> str | None:
+    """Extrato que cobre um único mês: esse mês é a competência (extratos de vários meses ficam sem)."""
+    start, end = x.get("periodo_inicio"), x.get("periodo_fim")
+    return end[:7] if start and end and start[:7] == end[:7] else None
+
+
 def _comp_label(comp: str | None) -> str:
     return f"{comp[5:7]}/{comp[:4]}" if comp and len(comp) >= 7 else "sem competência"
 
@@ -101,8 +107,17 @@ class DocumentPipeline:
                        filename=name, mime=mime, size=len(data), sha256=digest, storage_path=path, source=source)
         session.add(doc)
         session.flush()
+        return [self._read(session, client, doc, data, caption, expected_kind)]
+
+    def reprocess(self, session, doc: Document, client: Client | None, expected_kind: str | None = None) -> Ingested:
+        """Lê de novo um documento guardado (por exemplo, depois que a equipe indicou o tipo certo)."""
+        doc.error = None
+        return self._read(session, client, doc, self.storage.get(doc.storage_path), "", expected_kind)
+
+    def _read(self, session, client, doc: Document, data: bytes, caption: str, expected_kind: str | None) -> Ingested:
+        name = doc.filename or "arquivo"
         try:
-            kind, extracted, confidence = self._extract(session, client, data, name, mime, caption, expected_kind)
+            kind, extracted, confidence = self._extract(session, client, data, name, doc.mime or "", caption, expected_kind)
         except Exception as exc:  # noqa: BLE001 — arquivo estranho não pode derrubar a conversa
             log.exception("falha ao ler documento %s", doc.id)
             kind, extracted, confidence = "outro", {}, 0.0
@@ -110,12 +125,12 @@ class DocumentPipeline:
         doc.kind = kind
         doc.extracted = extracted
         doc.confidence = round(confidence, 2)
-        doc.competence = extracted.get("competencia") or ((extracted.get("data") or "")[:7] or None)
+        doc.competence = extracted.get("competencia") or ((extracted.get("data") or "")[:7] or None) or _single_month(extracted)
         needs_review = kind == "outro" or confidence < MIN_CONFIDENCE
         doc.status = "revisar" if needs_review else "processado"
         doc.summary = summarize(kind, extracted) if kind != "outro" else f"{name}: não identifiquei o conteúdo"
         session.flush()
-        return [Ingested(doc, kind, doc.competence, doc.summary, needs_review)]
+        return Ingested(doc, kind, doc.competence, doc.summary, needs_review)
 
     def _ingest_zip(self, session, client, contact, data, name, caption, expected, source) -> list[Ingested]:
         out: list[Ingested] = []
@@ -158,7 +173,9 @@ class DocumentPipeline:
                 parsed = parser()
                 if parsed:
                     return kind, parsed, conf
-            return "outro", {}, 0.0
+            if not (lower.endswith(".txt") or mime == "text/plain"):
+                return "outro", {}, 0.0
+            # .txt que não é planilha: segue para a leitura como texto (ex.: extrato do PGDAS copiado)
         text, method = extract_text(data, mime, name, ocr=self.settings.ocr_enabled, lang=self.settings.ocr_lang)
         kind, _score = extractors.classify(text, name, caption, expected)
         extracted, confidence = {}, 0.0

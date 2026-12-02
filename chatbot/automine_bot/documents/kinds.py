@@ -38,10 +38,12 @@ KINDS: dict[str, DocKind] = {k.key: k for k in (
     DocKind("outro", "Outro documento", ""),
 )}
 
-# Obrigações mensais: o que o cliente envia até o 5º dia útil do mês seguinte
+# Obrigações mensais: o que o cliente envia até o 5º dia útil do mês seguinte.
+# Declarações e guias são do mês anterior (o PGDAS-D e o DAS de outubro são entregues/pagos em novembro):
+# veja LAGGED_KINDS e obligation_competence().
 REQUIREMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "faturamento": ("Faturamento do mês (extrato do PGDAS-D ou relatório de vendas)", ("pgdas", "faturamento")),
-    "guias_impostos": ("Guias de impostos pagas (DAS/DARF) com comprovante", ("das", "darf")),
+    "faturamento": ("Faturamento do mês (relatório de vendas ou o PGDAS-D declarado no mês)", ("pgdas", "faturamento")),
+    "guias_impostos": ("Guias de impostos pagas no mês (DAS/DARF) com comprovante", ("das", "darf")),
     "folha": ("Resumo da folha de pagamento e pró-labore", ("folha",)),
     "extrato_maquininha": ("Extrato da maquininha/gateway", ("extrato_maquininha",)),
     "notas_compra": ("XML das notas de compra", ("nfe",)),
@@ -76,3 +78,18 @@ def requirement_for(kind: str, extracted: dict | None = None) -> str | None:
         return "faturamento"
     k = KINDS.get(kind)
     return k.requirement if k else None
+
+
+LAGGED_KINDS = {"pgdas", "das", "darf"}
+
+
+def obligation_competence(kind: str, competence: str | None) -> str | None:
+    """Competência da obrigação que um documento cumpre (declaração/guia de M-1 é entregue/paga em M)."""
+    if not competence or len(competence) != 7:
+        return None
+    if kind not in LAGGED_KINDS:
+        return competence
+    year, month = int(competence[:4]), int(competence[5:7]) + 1
+    if month == 13:
+        year, month = year + 1, 1
+    return f"{year:04d}-{month:02d}"

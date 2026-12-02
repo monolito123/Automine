@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Fatura {{ inv.code }} — Automine</title>
+<style>{{ css }}</style>
+</head>
+<body>
+<div class="header">
+  <img src="{{ assets }}/logo.svg" alt="Automine">
+  <div class="meta">Fatura <b>{{ inv.code }}</b><br>Competência {{ period }}<br>Emitida em {{ fmt_date(inv.created_at) }}</div>
+</div>
+
+<p class="kicker">Demonstrativo de economia e comissão · Anexo V</p>
+<h1>{{ brl(inv.amount) }} <span class="badge">vence {{ fmt_date(inv.due_date) }}</span></h1>
+<p class="lead">Comissão sobre a economia líquida realizada ({{ plan }}). Contestação de itens até {{ fmt_date(inv.contest_deadline) }} pelo WhatsApp oficial; depois disso, o demonstrativo é considerado aceito (cláusula 8.2).</p>
+
+<table>
+  <tr><th>Contratante</th><td><b>{{ client.razao_social }}</b> · CNPJ {{ cnpj }}{% if client.endereco %} · {{ client.endereco }}{% endif %}</td></tr>
+  <tr><th>Intermediadora</th><td><b>{{ co.razao_social }}</b>{% if co_cnpj %} · CNPJ {{ co_cnpj }}{% endif %} · {{ co.email }}</td></tr>
+</table>
+
+<h2>Economias do período</h2>
+<table>
+  <thead><tr><th>Item</th><th>Descrição</th><th>Competência</th><th>Método</th><th class="num">Economia</th><th class="num">Comissão</th></tr></thead>
+  <tbody>
+  {% for it in d.itens %}
+    <tr><td>{{ it.op }}</td><td>{{ it.titulo }}{% if it.nota %}<br><span class="note">{{ it.nota }}</span>{% endif %}</td>
+        <td>{{ it.competencia[5:7] }}/{{ it.competencia[:4] }}</td><td>{{ {"presumida": "presumida (cl. 7.4)", "medida": "medida", "manual": "registrada"}.get(it.metodo, it.metodo) }}</td>
+        <td class="num">{{ brl(it.economia) }}</td><td class="num">{{ brl(it.comissao) }}</td></tr>
+  {% endfor %}
+  <tr class="total"><td colspan="4">Total</td><td class="num">{{ brl(inv.savings_period) }}</td><td class="num">{{ brl(inv.amount) }}</td></tr>
+  </tbody>
+</table>
+<p class="note">Economia líquida conforme a cláusula 7: diferença favorável sobre a linha de base de cada item, somada às recuperações efetivamente recebidas ou compensadas. “Presumida” = economia mensal validada mantida no período de captura, salvo prova documental em contrário (cl. 7.4).</p>
+
+<h2>Pagamento via PIX</h2>
+{% if inv.pix_payload %}
+<table>
+  <tr>
+    <td style="width:40mm; text-align:center; border:none">{% if qr %}<img class="qr" src="{{ qr }}" alt="QR Code PIX">{% endif %}</td>
+    <td style="border:none">
+      <p><b>Valor:</b> {{ brl(inv.amount) }} · <b>Vencimento:</b> {{ fmt_date(inv.due_date) }}<br><b>Favorecido:</b> {{ co.razao_social }}{% if co.pix_chave %} · chave {{ co.pix_chave }}{% endif %}</p>
+      <p class="note">PIX copia e cola:</p>
+      <div class="pix">{{ inv.pix_payload }}</div>
+    </td>
+  </tr>
+</table>
+{% else %}
+<p>Os dados de pagamento serão enviados pelo canal oficial.</p>
+{% endif %}
+<p class="note">Atraso: correção pelo IPCA, multa de 10% e juros de 1% ao mês pro rata die (cláusula 8.5). A parte incontroversa é paga independentemente dos itens em conciliação.</p>
+</body>
+</html>

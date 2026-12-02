@@ -128,7 +128,7 @@ ANEXO_PATTERNS = (
 def extract_pgdas(text: str) -> tuple[dict, float]:
     data: dict = {"competencia": competence(text, r"per[ií]odo de apura[cç][aã]o(?: \(pa\))?")}
     data["rpa"] = _money(rf"\(RPA\)[^\n]*?{MONEY}(?:\s+{MONEY}\s+{MONEY})?", text)
-    m = re.search(rf"\(RPA\)[^\n]*", text, re.I)
+    m = re.search(r"\(RPA\)[^\n]*", text, re.I)
     if m:
         values = re.findall(MONEY, m.group(0))
         data["rpa"] = parse_number(values[-1]) if values else data["rpa"]

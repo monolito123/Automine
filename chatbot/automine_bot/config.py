@@ -109,6 +109,9 @@ class Settings:
     # Resumo para o administrador (horas locais)
     digest_hours: tuple[int, ...] = (9, 18)
     urgent_saving_brl: float = 2000.0  # economia mensal acima disso avisa o admin na hora
+    admin_forward_docs: str = "revisar"  # todos | revisar | nenhum — quais documentos de clientes vão para o admin
+    analysis_debounce_seconds: int = 40  # espera sem novos arquivos antes de analisar (evita uma mensagem por arquivo)
+    daily_jobs_hour: int = 8  # hora local das rotinas diárias (lembretes, bloqueios, faturas)
 
     company: Company = field(default_factory=Company)
 
@@ -174,5 +177,8 @@ def load_settings() -> Settings:
         storage_key=_env("STORAGE_KEY"),
         digest_hours=tuple(int(x) for x in _env_list("ADMIN_DIGEST_HOURS")) or (9, 18),
         urgent_saving_brl=_env_float("URGENT_SAVING_BRL", 2000.0),
+        admin_forward_docs=_env("ADMIN_FORWARD_DOCS", "revisar").lower(),
+        analysis_debounce_seconds=_env_int("ANALYSIS_DEBOUNCE_SECONDS", 40),
+        daily_jobs_hour=_env_int("DAILY_JOBS_HOUR", 8),
         company=company,
     )

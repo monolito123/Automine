@@ -1,0 +1,17 @@
+# Dados de produção e segredos: nunca versionar
+.env
+data/
+session/
+gateway/session/
+*.p12
+*.pfx
+certs/private/
+
+# Dependências e artefatos
+gateway/node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/

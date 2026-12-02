@@ -1,0 +1,45 @@
+@font-face { font-family: "Manrope"; src: url("{{ assets }}/manrope-latin.woff2") format("woff2"); font-weight: 200 800; }
+@font-face { font-family: "Unbounded"; src: url("{{ assets }}/unbounded-latin.woff2") format("woff2"); font-weight: 200 900; }
+
+@page {
+  size: A4;
+  margin: 18mm 16mm 20mm 16mm;
+  @bottom-left { content: "{{ footer_left }}"; font: 7pt "Manrope", sans-serif; color: #6b6590; }
+  @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 7pt "Manrope", sans-serif; color: #6b6590; }
+}
+
+:root { --violet: #5b49e6; --violet-dark: #4b3bc4; --gold: #f2a23a; --ink: #160f33; --muted: #5d5780; --line: #dedbff; --tint: #f4f2fd; }
+* { box-sizing: border-box; }
+body { font-family: "Manrope", "DejaVu Sans", sans-serif; font-size: 8.6pt; line-height: 1.45; color: var(--ink); font-feature-settings: "calt" 0, "liga" 0; }
+h1, h2, h3 { font-family: "Unbounded", "DejaVu Sans", sans-serif; color: var(--ink); margin: 0; }
+h1 { font-size: 15pt; line-height: 1.25; margin: 6mm 0 2mm; letter-spacing: -0.01em; }
+h2 { font-size: 9.5pt; margin: 6mm 0 2mm; padding-bottom: 1.2mm; border-bottom: 1.4pt solid var(--violet); break-after: avoid; }
+h3 { font-size: 8.4pt; margin: 4mm 0 1.5mm; color: var(--violet-dark); break-after: avoid; }
+p { margin: 0 0 1.6mm; text-align: justify; hyphens: auto; }
+b { font-weight: 700; }
+.header { display: flex; justify-content: space-between; align-items: center; border-bottom: 0.6pt solid var(--line); padding-bottom: 3mm; }
+.header img { height: 9mm; }
+.header .meta { text-align: right; font-size: 7.4pt; color: var(--muted); }
+.kicker { font-size: 7.4pt; letter-spacing: 0.14em; text-transform: uppercase; color: var(--violet); font-weight: 700; margin-top: 5mm; }
+.lead { color: var(--muted); font-size: 8.4pt; margin-bottom: 4mm; }
+table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; }
+th, td { border: 0.5pt solid var(--line); padding: 1.6mm 2.2mm; vertical-align: top; text-align: left; }
+th { background: var(--tint); font-weight: 700; width: 30%; }
+thead th { background: var(--violet); color: #fff; width: auto; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+.resumo { background: var(--tint); border-left: 2.4pt solid var(--gold); padding: 1.8mm 3mm; margin: 0 0 2.5mm; font-size: 8pt; color: #3b3460; break-inside: avoid; }
+.resumo b { color: var(--violet-dark); }
+ol.clauses { list-style: none; padding: 0; margin: 0; }
+ol.clauses li { margin: 0 0 1.6mm; text-align: justify; }
+ol.clauses .n { font-weight: 700; color: var(--violet-dark); margin-right: 1.2mm; }
+.signatures { margin-top: 8mm; display: flex; gap: 8mm; break-inside: avoid; }
+.sigbox { flex: 1; border: 0.8pt dashed var(--violet); border-radius: 2mm; padding: 4mm; min-height: 34mm; }
+.sigbox .role { font-size: 7.2pt; letter-spacing: 0.12em; text-transform: uppercase; color: var(--violet); font-weight: 700; }
+.sigbox .name { font-weight: 700; margin-top: 12mm; border-top: 0.6pt solid var(--ink); padding-top: 1.5mm; }
+.note { font-size: 7.4pt; color: var(--muted); }
+.annex { break-before: page; }
+.selected { background: #fff4d6; font-weight: 700; }
+.badge { display: inline-block; border-radius: 1.2mm; padding: 0.3mm 1.6mm; background: var(--violet); color: #fff; font-size: 7pt; font-weight: 700; }
+.total td { font-weight: 700; background: var(--tint); }
+.qr { width: 34mm; height: 34mm; }
+.pix { font-family: "DejaVu Sans Mono", monospace; font-size: 6.6pt; word-break: break-all; background: var(--tint); padding: 2mm; border-radius: 1.5mm; }

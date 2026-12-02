@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Contrato {{ t.codigo }} — Automine</title>
+<meta name="author" content="{{ t.automine.razao_social }}">
+<meta name="description" content="{{ title }}">
+<meta name="keywords" content="AUTOMINE-CONTRATO:{{ t.codigo }}:{{ t.hash }}">
+<style>{{ css }}</style>
+</head>
+<body>
+<div class="header">
+  <img src="{{ assets }}/logo.svg" alt="Automine">
+  <div class="meta">Contrato <b>{{ t.codigo }}</b> · versão {{ t.versao }}<br>Emitido em {{ t.data }}<br>Impressão digital: {{ t.hash[:16] }}</div>
+</div>
+
+<p class="kicker">Instrumento particular · Assinatura eletrônica gov.br</p>
+<h1>{{ title }}</h1>
+<p class="lead">Proposta enviada pelo canal oficial da Automine. A assinatura eletrônica do representante da CONTRATANTE no gov.br forma o contrato. Os quadros “Em resumo” explicam cada parte em linguagem simples e não substituem o texto das cláusulas.</p>
+
+<h2>Quadro-Resumo</h2>
+<table>
+  <tr><th>CONTRATANTE</th><td><b>{{ t.contratante.razao_social }}</b>, CNPJ {{ t.contratante.cnpj }}{% if t.contratante.endereco %}, sede em {{ t.contratante.endereco }}{% endif %}, representada por {{ t.contratante.representante_nome }}, CPF {{ t.contratante.representante_cpf }}. E-mail: {{ t.contratante.email }} · WhatsApp: {{ t.contratante.whatsapp }}</td></tr>
+  <tr><th>INTERMEDIADORA</th><td><b>{{ t.automine.razao_social }}</b>{% if t.automine.cnpj %}, CNPJ {{ t.automine.cnpj }}{% endif %}{% if t.automine.endereco %}, sede em {{ t.automine.endereco }}{% endif %}{% if t.automine.representante_nome %}, representada por {{ t.automine.representante_nome }} ({{ t.automine.representante_cargo }}){% endif %}. E-mail: {{ t.automine.email }} · WhatsApp: {{ t.automine_whatsapp }}</td></tr>
+  <tr><th>Objeto</th><td>Análise, negociação e gestão de custos com remuneração exclusivamente por êxito (cláusula 2)</td></tr>
+  <tr><th>Frentes</th><td>{{ t.frentes | join("; ") }}</td></tr>
+  <tr><th>Remuneração</th><td>{{ t.comissao_texto }} sobre a economia líquida realizada (cláusula 7 e Anexo I). Sem taxa fixa.</td></tr>
+  <tr><th>Período de captura</th><td>{{ t.captura_meses }} meses por economia recorrente; recuperações pontuais quando realizadas</td></tr>
+  <tr><th>Documentos mensais</th><td>Até o {{ t.dia_util_documentos }}º dia útil do mês seguinte, pelo WhatsApp (cláusula 5 e Anexo II)</td></tr>
+  <tr><th>Omissão de documentos</th><td>Notificação + {{ t.carencia_dias_uteis }} dias úteis; depois, suspensão do acesso até regularizar (cláusula 5.3)</td></tr>
+  <tr><th>Aprovação tácita</th><td>{{ t.prazo_aprovacao }} dias úteis sem recusa, para economias de até {{ t.alcada }} por mês (cláusula 6.2)</td></tr>
+  <tr><th>Faturamento</th><td>Demonstrativo mensal; contestação em {{ t.prazo_contestacao }} dias úteis; vencimento em {{ t.vencimento_dias }} dias; PIX (cláusula 8)</td></tr>
+  <tr><th>Prazo</th><td>{{ t.prazo_meses }} meses, com renovação automática (cláusula 3.5)</td></tr>
+  <tr><th>Saída na mobilização</th><td>Multa proporcional de até {{ t.multa_referencia }} nos primeiros 90 dias (cláusula 11.1 e Anexo I)</td></tr>
+  <tr><th>Assinatura e foro</th><td>Eletrônica avançada gov.br ou qualificada ICP-Brasil · Foro de {{ t.foro }}</td></tr>
+</table>
+
+{% for s in sections %}
+<h2>{{ loop.index }}. {{ s.titulo }}</h2>
+<div class="resumo"><b>Em resumo:</b> {{ s.resumo_render }}</div>
+<ol class="clauses">
+{% for c in s.clausulas_render %}<li><span class="n">{{ s.numero }}.{{ loop.index }}</span>{{ c }}</li>
+{% endfor %}</ol>
+{% endfor %}
+
+<h2>Assinaturas</h2>
+<p>{{ t.cidade_assinatura }}, {{ t.data_extenso }}. As partes assinam eletronicamente este contrato e seus Anexos I a V.</p>
+<div class="signatures">
+  <div class="sigbox">
+    <div class="role">Contratante — assinatura gov.br</div>
+    <div class="name">{{ t.contratante.representante_nome }}</div>
+    <div class="note">CPF {{ t.contratante.representante_cpf }} · por {{ t.contratante.razao_social }}</div>
+  </div>
+  <div class="sigbox">
+    <div class="role">Intermediadora</div>
+    <div class="name">{{ t.automine.representante_nome or t.automine.razao_social }}</div>
+    <div class="note">{{ t.automine.razao_social }} · proposta {{ t.codigo }}{% if t.automine_assinado %} · assinada digitalmente (e-CNPJ){% endif %}</div>
+  </div>
+</div>
+<p class="note">Como assinar: acesse assinador.iti.br com sua conta gov.br (nível prata ou ouro), envie este PDF, assine e devolva o arquivo assinado pelo mesmo WhatsApp. Não altere o arquivo antes de assinar: a impressão digital {{ t.hash[:16] }} identifica esta versão.</p>
+
+<section class="annex">
+<h2>{{ annex_titles.I }}</h2>
+<h3>A. Plano e percentual de comissão</h3>
+<table>
+  <thead><tr><th>Plano</th><th>Comissão sobre a economia</th><th>Suporte</th></tr></thead>
+  {% for key, p in plans.items() %}
+  <tr class="{{ 'selected' if t.plano == key and t.comissao_modo == 'plano' else '' }}"><td>{{ p.nome }}{% if t.plano == key and t.comissao_modo == 'plano' %} <span class="badge">contratado</span>{% endif %}</td><td>{{ p.taxa|int }}%</td><td>{{ p.suporte }}</td></tr>
+  {% endfor %}
+</table>
+{% if t.comissao_modo == 'progressiva' %}
+<p><b>Tabela progressiva contratada</b> (faixas marginais sobre a economia líquida acumulada por Oportunidade):</p>
+<table>
+  <thead><tr><th>Economia líquida acumulada por Oportunidade</th><th>Comissão marginal</th></tr></thead>
+  <tr><td>Até R$ 100.000,00</td><td>20% dessa parcela</td></tr>
+  <tr><td>De R$ 100.000,01 a R$ 500.000,00</td><td>15% do excedente nessa faixa</td></tr>
+  <tr><td>Acima de R$ 500.000,00</td><td>10% do excedente</td></tr>
+</table>
+<p>Exemplo: economia comprovada de R$ 160.000,00 com R$ 10.000,00 de custos elegíveis resulta em E = R$ 150.000,00 e comissão acumulada de R$ 27.500,00 (R$ 20.000,00 + R$ 7.500,00).</p>
+{% else %}
+<p>Exemplo: se as economias realizadas no mês somarem {{ t.exemplo_economia }}, a comissão será {{ t.exemplo_comissao }} e a CONTRATANTE fica com {{ t.exemplo_liquido }}. Sem economia realizada, não há comissão.</p>
+{% endif %}
+<h3>B. Multa compensatória por saída na mobilização</h3>
+<p>Multa = {{ t.multa_referencia }} × (dias restantes dos primeiros 90 ÷ 90), contados da assinatura. Exemplo: saída imotivada no 30º dia = {{ t.multa_referencia }} × 60/90 = {{ t.multa_exemplo }}. Após 90 dias a multa é zero. Aplica-se também à resolução por fraude comprovada (cláusula 11.2).</p>
+<h3>C. Alçada e prazos</h3>
+<p>Aprovação tácita para economias validadas de até {{ t.alcada }} por mês após {{ t.prazo_aprovacao }} dias úteis sem recusa. Contestação do demonstrativo em {{ t.prazo_contestacao }} dias úteis. Vencimento da fatura em {{ t.vencimento_dias }} dias da emissão.</p>
+</section>
+
+<section class="annex">
+<h2>{{ annex_titles.II }}</h2>
+<h3>Diagnóstico inicial — enviar em até 10 dias úteis</h3>
+<table>
+  <thead><tr><th>Documento</th><th>Período</th><th>Onde obter</th></tr></thead>
+  {% for d in t.diagnostico %}<tr><td>{{ d.label }}</td><td>{{ d.periodo }}</td><td>{{ d.how_to }}</td></tr>{% endfor %}
+</table>
+<h3>Envio mensal — até o {{ t.dia_util_documentos }}º dia útil do mês seguinte</h3>
+<table>
+  <thead><tr><th>Obrigação</th><th>Quando se aplica</th></tr></thead>
+  {% for d in t.mensais %}<tr><td>{{ d.label }}</td><td>{{ d.quando }}</td></tr>{% endfor %}
+</table>
+<p class="note">Fotos legíveis, PDFs, planilhas (CSV/Excel), arquivos OFX e XML de notas fiscais são aceitos pelo WhatsApp. O assistente confirma cada documento recebido e lembra das pendências.</p>
+</section>
+
+<section class="annex">
+<h2>{{ annex_titles.III }}</h2>
+<p><b>OUTORGANTE:</b> {{ t.contratante.razao_social }}, CNPJ {{ t.contratante.cnpj }}, por seu representante {{ t.contratante.representante_nome }}, CPF {{ t.contratante.representante_cpf }}.</p>
+<p><b>OUTORGADA:</b> {{ t.automine.razao_social }}{% if t.automine.cnpj %}, CNPJ {{ t.automine.cnpj }}{% endif %}, por seus sócios, empregados e prepostos identificados ao destinatário.</p>
+<p><b>Destinatários:</b> adquirentes e subadquirentes de cartões e PIX, instituições financeiras, concessionárias de energia, água e telecomunicações, fornecedores, transportadoras, seguradoras e órgãos públicos de que a OUTORGANTE seja cliente ou contribuinte, nos limites das regras de cada destinatário.</p>
+<p><b>Poderes:</b> {{ powers }}</p>
+<p class="note">Assinada eletronicamente com este contrato. Destinatários que exigirem instrumento próprio ou procuração eletrônica (ex.: e-CAC) terão o documento específico providenciado pela OUTORGANTE.</p>
+</section>
+
+<section class="annex">
+<h2>{{ annex_titles.IV }}</h2>
+<table>
+  <tr><th>Dados tratados</th><td>Dados cadastrais e de contato dos representantes; documentos fiscais, contábeis, financeiros e contratos da empresa; dados de empregados contidos em resumos de folha, quando enviados.</td></tr>
+  <tr><th>Finalidades</th><td>Identificar, negociar e medir economias; emitir demonstrativos e faturas; cumprir obrigações legais; exercer direitos.</td></tr>
+  <tr><th>Bases legais (LGPD)</th><td>Execução do contrato (art. 7º, V), legítimo interesse (art. 7º, IX) e cumprimento de obrigação legal (art. 7º, II).</td></tr>
+  <tr><th>Suboperadores</th><td>Provedor de nuvem (servidores); aplicativo de mensagens WhatsApp (Meta), com criptografia de ponta a ponta; provedor de IA para leitura de documentos, quando habilitado, sem uso dos dados para treinamento; serviço de e-mail.</td></tr>
+  <tr><th>Local</th><td>Brasil e, para os suboperadores acima, Estados Unidos e outros países, com as salvaguardas do art. 33 da LGPD.</td></tr>
+  <tr><th>Segurança</th><td>Arquivos cifrados em repouso (AES), acesso restrito por cliente, registro de acessos e cópias de segurança.</td></tr>
+  <tr><th>Guarda</th><td>Durante o contrato e, após, pelo prazo necessário a obrigações legais e defesa (em regra 5 anos).</td></tr>
+  <tr><th>Contato de privacidade</th><td>{{ t.automine.email }}</td></tr>
+</table>
+</section>
+
+<section class="annex">
+<h2>{{ annex_titles.V }}</h2>
+<p>Enviado todo mês pelo canal oficial, com a fatura e o PIX.</p>
+<table>
+  <thead><tr><th>Oportunidade</th><th>Linha de base</th><th>Economia da competência</th><th>Método</th><th class="num">Comissão</th></tr></thead>
+  <tr><td>OP-000000 — exemplo: taxas da maquininha</td><td>MDR crédito 3,40%</td><td>R$ 1.500,00</td><td>medido (extrato)</td><td class="num">R$ {{ t.exemplo_linha }}</td></tr>
+  <tr class="total"><td colspan="4">Total da competência</td><td class="num">R$ {{ t.exemplo_linha }}</td></tr>
+</table>
+<p>Itens não contestados em {{ t.prazo_contestacao }} dias úteis do recebimento consideram-se aceitos (cláusula 8.2). Contestação: responder ao demonstrativo pelo canal oficial indicando o item e os documentos.</p>
+</section>
+</body>
+</html>

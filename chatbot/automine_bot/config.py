@@ -88,7 +88,9 @@ class Settings:
     signing_p12_path: str = ""
     signing_p12_password: str = ""
     trust_dir: Path = Path("./certs/trust")
-    signature_policy: str = "review"  # "strict" exige cadeia confiável; "review" aceita e pede conferência humana
+    # "review": ativa sozinho só com validação completa; "auto": aceita também cadeia não confirmada;
+    # "manual": o administrador sempre confirma (/ativar). Veja contracts/validation.py.
+    signature_policy: str = "review"
     contract_reminder_days: tuple[int, ...] = (1, 3, 7)
 
     # Comercial

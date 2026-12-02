@@ -64,7 +64,7 @@ Run the script again after changing the site. The go-live status and the remaini
 
 - **Plan details**: the brief defined only commission and support level (basic / full / premium). The bullet points under each plan and the process steps are suggested copy and should be checked with the commercial team.
 - **Service tags** (fretes, créditos, enquadramento…): adjust them to the services actually offered.
-- **Logo**: the mountain-and-gem mark is a placeholder brand mark. Swap it for the official logo if there is one (it appears in the header, footer, `assets/img/favicon.svg` and the icon PNGs).
+- **Logo**: the official identity (logo files, icons, illustrations and design tokens) is in **[brand/](brand/README.md)**. The site still shows the earlier version of the mark, with the name typed in the font. Applying the new files means updating the header, footer, 404 page, `assets/img/favicon.svg` and the icon PNGs.
 - **Analytics**: none is installed. If you add any, update the form note ("Este site não armazena os seus dados") and consider a cookie notice (LGPD).
 
 ## Accessibility and performance

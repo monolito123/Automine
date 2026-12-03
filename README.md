@@ -58,7 +58,8 @@ The token needs **Workers Scripts: Edit** (account). For `--domains` it also nee
 
 - Preview address: https://automine.automine40.workers.dev
 - `www.automine.com.br` redirects to `automine.com.br`.
-- Only the public files are published (`index.html`, `404.html`, `robots.txt`, `sitemap.xml`, `site.webmanifest` and `assets/`). Any other path gets the 404 page.
+- Only the public files are published (`index.html`, `404.html`, `robots.txt`, `sitemap.xml`, `site.webmanifest`, `assets/` and `contrato/`). Any other path gets the 404 page. A folder path without the final slash (`/contrato`) redirects to `/contrato/`.
+- `contrato/` (the interactive contract and its sample PDF) is generated from the bot's clauses. After changing them, run `python scripts/build_contract_page.py` from `chatbot/` (in the bot's virtual environment, see [chatbot/README.md](chatbot/README.md)), then deploy again.
 
 Run the script again after changing the site. The go-live status and the remaining one-time steps (nameservers, Email Routing, tests) are in **[GO-LIVE.md](GO-LIVE.md)**.
 

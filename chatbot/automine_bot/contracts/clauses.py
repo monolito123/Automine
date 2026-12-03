@@ -2,11 +2,12 @@
 
 Cada cláusula é um modelo Jinja2 preenchido com os dados do Quadro-Resumo (``t``). Cada seção
 traz um resumo em linguagem simples (``resumo``), exibido na versão interativa e no WhatsApp.
-Revisão por advogado recomendada antes do uso em produção (veja docs/CONTRATO-V2.md).
+Revisão por advogado recomendada antes do uso em produção (veja docs/CONTRATO.md).
+A versão acompanha o texto: mudou uma cláusula, mude ``VERSION`` (fica registrada em cada contrato enviado).
 """
 from __future__ import annotations
 
-VERSION = "2.0"
+VERSION = "2.1"
 TITLE = "Contrato de análise, negociação e gestão de custos com remuneração por êxito"
 
 SECTIONS: list[dict] = [
@@ -183,7 +184,8 @@ SECTIONS: list[dict] = [
     {
         "id": "dados", "titulo": "Dados pessoais, inteligência artificial e sigilo",
         "resumo": "Seus documentos ficam cifrados e só são usados para encontrar economias. Não treinamos IA com seus "
-                  "dados. Usamos dados anonimizados e agregados para melhorar as referências de mercado.",
+                  "dados. Usamos dados anonimizados e agregados para melhorar as referências de mercado e "
+                  "comparar preços entre clientes, sem identificar ninguém.",
         "clausulas": [
             "Na análise feita segundo as instruções da CONTRATANTE, ela é controladora e a INTERMEDIADORA operadora dos "
             "dados pessoais; para finalidades próprias (faturamento, cobrança, obrigações legais e exercício de direitos) "
@@ -194,7 +196,10 @@ SECTIONS: list[dict] = [
             "mensagens, nuvem e provedores de IA) observarão o art. 33 da LGPD e a Resolução CD/ANPD 19/2024.",
             "É vedado usar os dados da CONTRATANTE para treinar modelos de IA de uso geral. A INTERMEDIADORA poderá usar "
             "dados anonimizados e agregados, que não identificam a CONTRATANTE nem pessoas (art. 12 da LGPD), para "
-            "calibrar referências de mercado e melhorar seus serviços.",
+            "calibrar referências de mercado e melhorar seus serviços. A CONTRATANTE autoriza, em especial, o uso dos "
+            "preços de suas compras, sem identificá-la, para comparar preços entre clientes, exibindo a cada um apenas "
+            "valores agregados de pelo menos três empresas, e para buscar junto a fornecedores condições equivalentes "
+            "para outros clientes, sem revelar a identidade da CONTRATANTE nem os preços por ela negociados.",
             "A CONTRATANTE não enviará número integral de cartão, CVV, senhas, códigos de autenticação, chaves privadas "
             "ou dados sensíveis dispensáveis. Incidentes relevantes serão comunicados entre as partes em até 24 horas da "
             "ciência.",

@@ -85,7 +85,6 @@ class Settings:
     llm_budget_day_usd: float = 2.0
 
     # Contrato e assinatura
-    contract_version: str = "2.0"
     signing_p12_path: str = ""
     signing_p12_password: str = ""
     trust_dir: Path = Path("./certs/trust")
@@ -177,7 +176,6 @@ def load_settings() -> Settings:
         llm_model_strong=_env("LLM_MODEL_STRONG", "claude-sonnet-5-5"),
         llm_budget_client_month_usd=_env_float("LLM_BUDGET_CLIENT_MONTH_USD", 1.0),
         llm_budget_day_usd=_env_float("LLM_BUDGET_DAY_USD", 2.0),
-        contract_version=_env("CONTRACT_VERSION", "2.0"),
         signing_p12_path=_env("SIGNING_P12_PATH"),
         signing_p12_password=_env("SIGNING_P12_PASSWORD"),
         trust_dir=Path(_env("TRUST_DIR", "./certs/trust")),

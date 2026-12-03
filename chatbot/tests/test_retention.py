@@ -158,7 +158,7 @@ def test_open_invoice_holds_commission_proof(h, scenario):
     cid, ids = scenario
     with h.sv.db.session() as s:
         s.add(Invoice(code="FAT-2026-000001", client_id=cid, period="2026-11", amount=50.0, status="vencida",
-                      due_date=date(2026, 12, 10)))
+                      due_date=date(2026, 12, 10), created_at=datetime(2026, 12, 1, 15, 0)))  # sem relógio real
     texts_to(h.send(ADMIN, f"/encerrar {CLIENT_CNPJ} cliente pediu a saída"), ADMIN)
     reply = texts_to(h.send(ADMIN, f"/guardar {CLIENT_CNPJ}"), ADMIN)
     assert "provas de comissão (linha de base e medição): 2 documentos — ficam (fatura em aberto: FAT-2026-000001)" in reply

@@ -11,6 +11,7 @@ A equipe fala com o robô pelo WhatsApp, a partir dos números em `ADMIN_NUMBERS
 - **Economia medida:** quando os documentos do mês medem uma economia implementada (veja [abaixo](#economia-medida-nos-documentos-cláusula-73)). Se a medição ficar abaixo da metade do esperado, o aviso é urgente e o cliente não recebe nada até a equipe olhar.
 - **Medição divergente:** chegou um documento que dá outro valor para um mês já faturado ou lançado pela equipe. O robô não muda nada sozinho; avisa uma vez.
 - **Tabela de maquininha a conferir:** 7 dias antes de a tabela de uma oferta vencer e no dia do vencimento.
+- **Documentos de cliente encerrado:** 7 dias antes de cada eliminação da cláusula 9.5 (veja [abaixo](#documentos-depois-do-encerramento-cláusula-95)).
 - **Erros:** qualquer falha numa conversa gera aviso com o número do cliente.
 - **Robô fora do ar:** quem avisa é o monitor externo, por e-mail ou outro canal configurado nele ([IMPLANTACAO.md](IMPLANTACAO.md#9-monitor-externo-gratuito)).
 
@@ -44,6 +45,9 @@ Com o extrato da maquininha, o robô calcula quanto o cliente paga hoje em cada 
 
 O cliente escolhe. Aprovar um caminho descarta o outro, e os totais contam só o melhor dos dois, nunca a soma.
 
+- **Cada período de vendas conta uma vez.** Extratos que se sobrepõem (o mesmo mês mandado de novo, ou um "últimos 90 dias" junto com o mês avulso) entram uma vez só, e a média mensal usa os dias que os extratos cobrem. Um mês passado mandado sozinho conta inteiro, mesmo sem vendas nos últimos dias; o mês corrente conta só pelos dias que já passaram, com no mínimo meio mês na conta, para não exagerar. O aluguel entra pela média dos meses inteiros.
+- **Antecipação:** com a taxa contratada (tabela de taxas que o cliente mandou ou `/taxas <cliente> <adquirente> antecipacao=1,99`), a economia compara essa taxa com a taxa-alvo (`/ref taxa_alvo.antecipacao_am`). Sem ela, a estimativa corta 30% do que foi pago e sai com confiança baixa.
+- **PIX sem contar duas vezes:** a economia de levar parte das vendas para o PIX usa a taxa média que sobra **depois** da troca ou da negociação, porque a redução da taxa já está naquela economia.
 - Só entram ofertas que pagam **tão rápido quanto hoje**. O robô deduz o prazo do extrato; para corrigir: `/ofertas <cliente> prazo 0|1|30|auto`.
 - A troca só aparece se economizar pelo menos R$ 30/mês e 3% do custo atual, para valer o trabalho de trocar.
 - Elo, Amex e Hipercard custam mais: entram com a parcela de referência dessas bandeiras nas vendas (`/ref pagamentos.outras_bandeiras`, 10%).
@@ -123,6 +127,23 @@ Comandos: `/bloquear <cliente> motivo` (bloqueio manual, que só a equipe libera
 - Confirmou o PIX no banco? `/pago FAT-2027-3`. Errou algo? `/cancelar FAT-2027-3 motivo` e `/fatura <cliente> 2027-01` para reemitir.
 - O cliente pede a segunda via com `PIX`.
 
+## Documentos depois do encerramento (cláusula 9.5)
+
+O contrato promete eliminar as cópias em até 30 dias depois do encerramento, guardando o que a lei exige ou o que serve para cobrar e defender as comissões. O robô faz isso sozinho, em grupos, com os prazos do Anexo IV:
+
+| Grupo | Quais documentos | Até quando |
+|---|---|---|
+| Contrato assinado | o PDF assinado | fica: é registro da Automine, como as faturas |
+| Provas de comissão | documentos das frentes com economia aprovada, implementada ou realizada (linha de base e medição) | 5 anos depois do término ou da última fatura, o que vier por último; nunca com fatura em aberto |
+| Economias apresentadas | documentos das frentes com economia apresentada ao cliente e não aprovada | 12 meses depois do término: se o cliente implementar sozinho nesse prazo, a comissão é devida (cláusulas 6.3 e 11.3) |
+| Cópias operacionais | todo o resto | até 30 dias depois do término (no último dia útil do prazo) |
+
+- O `/encerrar` já mostra esse plano, com as datas. `/guardar <cliente>` mostra de novo.
+- A equipe recebe um aviso **7 dias antes** de cada eliminação, para baixar o que precisar (`/docs` e `/doc <id>`). Se a data já passou quando o aviso sai (cliente encerrado antes desta rotina existir, servidor parado), a eliminação fica para 7 dias depois do aviso: nada sai sem aviso.
+- **Cobrança, contestação ou processo?** `/guardar <cliente> <motivo>` segura tudo até `/guardar <cliente> fim`. Ao liberar, cada eliminação ganha um aviso novo.
+- Eliminar apaga o arquivo e o que o robô leu dele (valores, resumo, nome do arquivo). Fica só o registro (tipo, competência, tamanho, hash e data), marcado com 🗑️ no `/docs`, para a auditoria.
+- Os backups guardam cópias por até 30 dias (`BACKUP_KEEP_DAYS` e `BACKUP_REMOTE_KEEP_DAYS`). Não aumente esses prazos: o Anexo IV promete que as cópias de segurança saem no rodízio seguinte. Se um backup antigo for restaurado, a rotina apaga de novo o que já tinha saído.
+
 ## Comandos da equipe
 
 `<cliente>` pode ser o CNPJ, `#id` ou o telefone.
@@ -140,11 +161,12 @@ Comandos: `/bloquear <cliente> motivo` (bloqueio manual, que só a equipe libera
 | `/msg <cliente> <texto>` | mandar mensagem pelo robô |
 | `/pausar <cliente\|telefone> [horas]` · `/retomar …` | silenciar o robô numa conversa |
 | `/bloquear` · `/desbloquear` · `/dispensar` · `/exigir` · `/encerrar` | acesso e obrigações |
+| `/guardar <cliente> [motivo \| fim]` | documentos de cliente encerrado: ver o plano da cláusula 9.5, segurar ou liberar a eliminação |
 | `/ops [cliente\|OP-n] [validacao\|estimadas\|validadas\|aprovadas\|implementadas\|descartadas]` | economias |
 | `/reanalisar <cliente>` | refazer a análise |
 | `/validar OP-n [mensal] [pontual] [nota]` | registrar o valor negociado |
 | `/proposta OP-n debito=… vista=… 2a6=… 7a12=… [aluguel=…] [antecipacao=…]` | proposta de maquininha: calcula a economia com o volume real |
-| `/taxas <cliente> <adquirente> debito=… vista=…` | informar as taxas contratadas atuais |
+| `/taxas <cliente> <adquirente> debito=… vista=… [antecipacao=…]` | informar as taxas contratadas atuais, inclusive a de antecipação (% ao mês) |
 | `/ofertas [cliente]` · `/ofertas <cliente> prazo 0\|1\|30\|auto` | vitrine de maquininhas: o catálogo ou a comparação de um cliente; em quantos dias ele recebe hoje |
 | `/oferta <id> [ok\|on\|off]` · `/oferta nova <id> <prazo> debito=… vista=… 2a6=… 7a12=… [pix=…] <provedor>, <plano>` | ver, confirmar a tabela, ligar, desligar ou cadastrar uma oferta |
 | `/descartar OP-n` · `/aprovar OP-n` · `/implementado OP-n [AAAA-MM]` · `/realizado OP-n <valor> [AAAA-MM]` | ciclo da economia |

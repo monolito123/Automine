@@ -120,6 +120,8 @@ Depois, de outro celular, mande "oi" para o número do robô: ele responde com o
 
 O backup diário roda às 03:30 (Brasília) e guarda os últimos 14 dias em `chatbot/backups/`. Ele leva o banco, os documentos (já cifrados), a sessão do WhatsApp e o `.env`, tudo cifrado com a `BACKUP_PASSPHRASE`.
 
+A cópia fora da máquina guarda 30 dias (`BACKUP_REMOTE_KEEP_DAYS`). Não passe de 30 em nenhum dos dois prazos: o Anexo IV do contrato promete que as cópias de segurança de documentos eliminados saem no rodízio seguinte, em até 30 dias. O script avisa se passar.
+
 Para proteger contra a perda da máquina, mande uma cópia para **fora** dela com o `rclone`, que já vem instalado. Duas opções gratuitas:
 
 **Object Storage da Oracle (20 GB grátis):**

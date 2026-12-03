@@ -31,6 +31,7 @@ O contrato é gerado para cada cliente a partir de `automine_bot/contracts/claus
 | Atualização do contrato para oportunidades futuras com aviso de 30 dias | 12.2 |
 | Foro do domicílio da Automine | 12.4 |
 | Uso dos preços de compra, sem identificar o cliente, para comparar preços entre clientes (cada um vê só valores agregados de pelo menos 3 empresas) e para buscar condições equivalentes com fornecedores (desde a v2.1) | 9.3 |
+| Guarda do que prova as comissões depois do encerramento (5 anos da última fatura e enquanto houver fatura em aberto, contestação ou processo), com prazos por grupo de documento; o resto sai em até 30 dias e os backups no rodízio seguinte (desde a v2.1; o robô aplica sozinho, veja [OPERACAO.md](OPERACAO.md#documentos-depois-do-encerramento-cláusula-95)) | 9.5 e Anexo IV |
 
 Como o robô aplica as cláusulas 7.3 e 7.4: todo mês ele **mede** cada economia implementada com os documentos do mês, aplicando a diferença de taxa ou preço ao volume real (normalização de volume e mix). Quando falta o documento que mede, vale a economia **presumida**. O método usado fica no demonstrativo (8.1). Detalhes em [OPERACAO.md](OPERACAO.md#economia-medida-nos-documentos-cláusula-73).
 
@@ -57,5 +58,6 @@ Este texto foi preparado para dar o máximo de proteção possível à Automine 
 4. **Canal oficial e WhatsApp não oficial:** se o número do robô for bloqueado, o contrato continua válido pelo e-mail cadastrado. Avise os clientes do número novo pelo canal oficial.
 5. **Negativação:** sempre com aviso prévio por escrito (o robô já avisa antes).
 6. **Comparação de preços entre clientes (9.3, v2.1):** o cliente vê só a mediana de pelo menos 3 outras empresas; a equipe vê fornecedor, preço e data para pedir cotações, sem citar quem comprou. Confirme se a autorização basta diante do dever de sigilo (9.5) e se o Anexo IV deve citar essa finalidade. Contratos enviados na v2.0 não têm a autorização expressa.
+7. **Prazos de guarda (9.5 e Anexo IV, v2.1):** provas de comissão por 5 anos da última fatura, economias apresentadas por 12 meses (cláusula 6.3) e cópias operacionais por até 30 dias. Confirme se 5 anos bastam: a cobrança de dívida líquida prescreve em 5 anos (art. 206, § 5º, I, do Código Civil), mas o STJ aplica 10 anos (art. 205) a pedidos de indenização por descumprimento de contrato. Se o advogado pedir mais, mude `LEGAL_YEARS` em `automine_bot/bot/retention.py` e o Anexo IV juntos.
 
 **Versão:** cada contrato enviado registra a versão do texto (hoje 2.1, em `automine_bot/contracts/clauses.py`). Ao mudar uma cláusula, mude a versão e gere de novo a página do site com `python scripts/build_contract_page.py`.

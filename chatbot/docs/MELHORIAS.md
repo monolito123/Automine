@@ -32,11 +32,10 @@ Em ordem de impacto para a Automine (comissão por êxito: mais economia comprov
 
 ## Limitações conhecidas (para corrigir)
 
-- **Extratos sobrepostos no diagnóstico:** se o cliente manda um extrato parcial e depois o completo do mesmo mês, as estimativas iniciais somam os dois. A medição mensal já descarta a sobreposição; falta usar a mesma regra (`_without_overlap`, em `analysis/engine.py`) no diagnóstico.
-- **PIX e troca de maquininha juntas:** a migração de vendas para o PIX e a troca de maquininha reduzem a mesma taxa. Quando as duas aparecem para o mesmo cliente, a soma pode passar do possível. Correção: calcular a do PIX com as taxas do caminho escolhido ou tratá-las como caminhos exclusivos, como já acontece entre trocar e negociar.
 - **Comparação de preços defasada:** os preços de outras empresas são os da última análise de cada uma, refeita quando ela manda documentos (em geral uma vez por mês).
 - **Medição de compras só para o mesmo produto:** se o cliente trocou para outra marca mais barata por indicação da Automine, a economia não é medida nas notas; vale a presumida ou um `/realizado` da equipe.
-- **Eliminação de documentos de clientes encerrados:** a cláusula 9.5 promete eliminar as cópias operacionais em até 30 dias, e hoje isso é manual (só os preços da comparação são apagados sozinhos). Cuidado: as comissões continuam devidas depois do encerramento (cláusula 7.2), então o que prova cada economia (linha de base, demonstrativos, contrato) precisa ficar. Definir com o advogado o que guardar e automatizar o resto.
+- **Cobrança depois do encerramento:** a fatura mensal automática só roda para clientes ativos ou suspensos. Depois do `/encerrar`, as comissões das economias implementadas continuam devidas até o fim da captura (cláusula 11.3), mas a equipe precisa emitir com `/fatura <cliente> AAAA-MM`. O cliente encerrado também não consegue mais mandar documentos pelo robô (só a equipe, com `/anexar`), e a medição vira presumida. Correção: manter a fatura, o PIX, a contestação e o envio dos documentos de medição até o fim da captura.
+- **Cadastros que não assinam:** CNPJ, nome, CPF e o contrato não assinado de quem desiste no meio do cadastro ficam no banco. Definir um prazo (por exemplo, 90 dias sem resposta) e apagar sozinho, como já acontece com os encerrados (cláusula 9.5).
 
 ## Observações sobre o que já existe
 

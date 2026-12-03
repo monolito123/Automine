@@ -16,6 +16,8 @@ Assistente que atende os clientes da Automine pelo WhatsApp do começo ao fim, s
 
 A Automine só ganha comissão sobre a economia gerada. Por isso o robô registra a linha de base de cada economia, o período de captura e a aprovação, que sustentam a cobrança.
 
+Quando um contrato é encerrado, o robô apaga as cópias dos documentos em até 30 dias (cláusula 9.5) e guarda só o que prova as comissões, pelos prazos do Anexo IV, sempre com aviso à equipe antes.
+
 ## Como funciona
 
 ```
@@ -26,7 +28,7 @@ A Automine só ganha comissão sobre a economia gerada. Por isso o robô registr
                                     ├─ leitura de documentos: pdftotext, OCR Tesseract, CSV/XLSX/OFX/XML
                                     ├─ análises de economia e comissão
                                     ├─ contrato (PDF) e validação da assinatura gov.br/ICP-Brasil
-                                    ├─ rotinas diárias: lembretes, bloqueios, faturas, aprovação por silêncio
+                                    ├─ rotinas diárias: lembretes, bloqueios, faturas, aprovação por silêncio, guarda
                                     └─ SQLite + arquivos cifrados (data/)
 ```
 

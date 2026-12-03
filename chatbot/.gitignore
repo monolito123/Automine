@@ -1,6 +1,9 @@
 # Dados de produção e segredos: nunca versionar
 .env
+.env.antes-da-restauracao-*
 data/
+data.antes-da-restauracao-*/
+backups/
 session/
 gateway/session/
 *.p12

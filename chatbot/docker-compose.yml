@@ -1,0 +1,56 @@
+# Robô da Automine: bot (Python) + gateway do WhatsApp (Node/Baileys).
+#
+#   docker compose up -d --build       sobe tudo (e sobe de novo sozinho se a VM reiniciar)
+#   docker compose logs -f gateway     mostra o QR code (ou o código de pareamento) do WhatsApp
+#   docker compose ps                  situação dos dois serviços
+#
+# Nenhuma porta fica aberta para a internet: o gateway se conecta ao WhatsApp de dentro para fora,
+# e as portas abaixo só aceitam conexões da própria VM (127.0.0.1).
+name: automine
+
+x-logs: &logs
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }  # os logs não enchem o disco
+
+services:
+  bot:
+    build: .
+    image: automine-bot
+    env_file: .env
+    environment:
+      APP_ENV: prod
+      DATA_DIR: /data
+      TRUST_DIR: /app/certs/trust
+      BOT_HOST: 0.0.0.0
+      BOT_PORT: "8080"
+      GATEWAY_URL: http://gateway:3000
+    volumes:
+      - ./data/bot:/data
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+    logging: *logs
+
+  gateway:
+    build: ./gateway
+    image: automine-gateway
+    env_file: .env
+    environment:
+      GATEWAY_HOST: 0.0.0.0
+      GATEWAY_PORT: "3000"
+      BOT_INBOUND_URL: http://bot:8080/internal/whatsapp/inbound
+      AUTH_DIR: /data/session
+      # o gateway não precisa destes segredos do bot
+      STORAGE_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      SIGNING_P12_PASSWORD: ""
+      BACKUP_PASSPHRASE: ""
+    volumes:
+      - ./data/whatsapp:/data
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      bot:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logs

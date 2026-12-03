@@ -43,7 +43,7 @@ def handle(sv: Services, s, ev: Inbound, contact: Contact) -> None:
     if ev.has_file and state != "novo":
         say(s, contact.wa_id, "Recebi o arquivo, mas primeiro vamos concluir o cadastro — os documentos entram logo "
                               "depois da assinatura do contrato. 🙂")
-        _repeat_question(s, contact, client)
+        repeat_question(s, contact, client)
         return
 
     handler = STATES.get(state, _novo)
@@ -316,7 +316,7 @@ def _aguardando_vinculo(sv, s, ev, contact, client, text):
     say(s, contact.wa_id, "Seu pedido de acesso está com a equipe. Assim que for autorizado, aviso por aqui. 🙂")
 
 
-def _repeat_question(s, contact: Contact, client: Client | None) -> None:
+def repeat_question(s, contact: Contact, client: Client | None) -> None:
     prompts = {
         "aguardando_cnpj": "Me envie o *CNPJ* da empresa.", "confirmar_empresa": "Os dados da empresa estão certos? *1* Sim · *2* Não",
         "aguardando_razao": texts.ASK_RAZAO, "perguntar_regime": texts.ASK_REGIME, "aguardando_nome": texts.ASK_NAME,

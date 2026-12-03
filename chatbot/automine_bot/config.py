@@ -92,6 +92,7 @@ class Settings:
     # "manual": o administrador sempre confirma (/ativar). Veja contracts/validation.py.
     signature_policy: str = "review"
     contract_reminder_days: tuple[int, ...] = (1, 3, 7)
+    signup_keep_days: int = 90  # cadastro sem contrato assinado: dados apagados depois de N dias sem resposta (LGPD)
 
     # Comercial
     capture_months: int = 24  # meses de captura da economia recorrente por oportunidade
@@ -181,6 +182,7 @@ def load_settings() -> Settings:
         trust_dir=Path(_env("TRUST_DIR", "./certs/trust")),
         signature_policy=_env("SIGNATURE_POLICY", "review"),
         contract_reminder_days=tuple(int(x) for x in _env_list("CONTRACT_REMINDER_DAYS")) or (1, 3, 7),
+        signup_keep_days=max(_env_int("SIGNUP_KEEP_DAYS", 90), 30),
         capture_months=_env_int("CAPTURE_MONTHS", 24),
         approval_limit_brl=_env_float("APPROVAL_LIMIT_BRL", 5000.0),
         penalty_reference_brl=_env_float("PENALTY_REFERENCE_BRL", 3000.0),

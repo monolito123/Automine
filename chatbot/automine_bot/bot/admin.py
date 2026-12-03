@@ -25,7 +25,7 @@ from ..references import Refs, set_reference
 from ..timeutil import competence_label, competence_of, fmt_date, fmt_datetime, previous_competence
 from ..transport import queue_document
 from ..util import brl, fmt_cnpj, mask_cpf, normalize, only_digits, parse_number, pct
-from . import billing, client_flow, compliance, contract_flow, retention, texts
+from . import billing, client_flow, compliance, contract_flow, retention, signups, texts
 from .common import (client_contacts, client_label, drop_alternatives, find_clients, find_opportunity, get_or_create_contact,
                      net_of, opp_block, opp_detail, opp_status_label, opp_value_text, plan_text, say, tell_client, totals)
 from .context import Inbound, Services
@@ -50,7 +50,7 @@ _<cliente> = CNPJ, #id ou telefone · OP-n = código da economia_
 /bloquear <cliente> <motivo> · /desbloquear <cliente>
 /dispensar <cliente> <documento> · /exigir <cliente> <documento>
 /encerrar <cliente> <motivo>
-/guardar <cliente> [motivo | fim] — documentos depois do encerramento (cláusula 9.5)
+/guardar <cliente> [motivo | fim] — documentos depois do encerramento (cláusula 9.5) e dados de cadastro parado
 /anexar <cliente> [tipo] [AAAA-MM] — na legenda de um arquivo
 
 *Economias*
@@ -680,27 +680,39 @@ def _termination_notice(ctx: Ctx, c: Client, tail: list[Opportunity]) -> str:
 
 
 def cmd_guard(ctx: Ctx, rest: str) -> str:
-    """Cláusula 9.5: o que fica e o que sai dos documentos depois do encerramento; segura ou libera a eliminação."""
+    """Cláusula 9.5 e cadastros parados: o que fica e o que sai dos documentos e dados; segura ou libera a eliminação."""
     c, arg = _client_and_rest(ctx, rest)
     hold = retention.hold_of(c)
+    signup = c.status in signups.STATUSES
+    rule = "do cadastro parado (LGPD)" if signup else "da cláusula 9.5"
     if normalize(arg) in ("fim", "liberar", "off"):
         if not hold:
             raise AdminError(f"{c.display_name} não tem guarda pedida.")
         # avisos antigos não valem: cada eliminação ganha aviso novo, com 7 dias para baixar o que for preciso
-        c.profile = {k: v for k, v in (c.profile or {}).items() if k not in (retention.HOLD_KEY, retention.NOTICES_KEY)}
+        drop = (retention.HOLD_KEY, retention.NOTICES_KEY, signups.NOTICE_KEY)
+        c.profile = {k: v for k, v in (c.profile or {}).items() if k not in drop}
         audit(ctx.s, ctx.actor, "guarda_liberada", c.id, motivo=hold.get("motivo"))
-        head = f"Guarda de {c.display_name} liberada: os prazos da cláusula 9.5 voltam a valer, sempre com aviso antes."
+        head = f"Guarda de {c.display_name} liberada: os prazos {rule} voltam a valer, sempre com aviso antes."
     elif arg:
         if len(arg) < 5:
             raise AdminError("Diga o motivo: /guardar <cliente> <motivo> (cobrança, contestação, processo…).")
         c.profile = {**(c.profile or {}), retention.HOLD_KEY: {"motivo": arg[:300], "por": ctx.actor,
                                                                "em": ctx.sv.now().isoformat()}}
         audit(ctx.s, ctx.actor, "guarda_pedida", c.id, motivo=arg[:300])
-        head = f"Nenhum documento de {c.display_name} será apagado até /guardar {c.cnpj} fim. Motivo: {arg[:300]}"
+        head = (f"Nenhum {'dado' if signup else 'documento'} de {c.display_name} será apagado até /guardar {c.cnpj} fim. "
+                f"Motivo: {arg[:300]}")
     else:
-        head = f"*Documentos de {c.display_name}*" + (
+        head = f"*{'Dados' if signup else 'Documentos'} de {c.display_name}*" + (
             f"\n⏸️ Guarda pedida em {fmt_date(datetime.fromisoformat(hold['em']))}: {hold['motivo']} — nada sai até "
             f"/guardar {c.cnpj} fim" if hold else "")
+    if signup:
+        due = signups.deletion_date(ctx.sv, ctx.s, c)
+        since = fmt_date(signups.last_activity(ctx.s, c))
+        if due:
+            return (head + f"\n\nCadastro sem contrato assinado, sem resposta desde {since}: os dados saem em {fmt_date(due)} "
+                    "(LGPD), com aviso à pessoa e à equipe 7 dias antes. Uma resposta da pessoa reinicia o prazo."
+                    + ("" if arg else f"\nPara manter: /guardar {c.cnpj} <motivo>"))
+        return head + f"\n\nCadastro sem resposta desde {since}. Os dados ficam: {signups.kept_because(ctx.s, c)}."
     if c.status != ClientStatus.TERMINATED or c.terminated_at is None:
         return head + "\n\nContrato em vigor: os documentos ficam enquanto ele durar (cláusula 9.5)."
     lines = retention.plan_lines(ctx.s, c, ctx.sv.today()) or ["• nenhum documento guardado"]

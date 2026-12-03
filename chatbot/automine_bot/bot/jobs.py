@@ -2,8 +2,9 @@
 
 - análises pendentes (alguns segundos depois do último documento recebido);
 - rotina diária, em dias úteis a partir de ``DAILY_JOBS_HOUR``: obrigações mensais (lembrete, notificação, suspensão),
-  lembretes de contrato, aprovação tácita (cláusula 6.2), faturamento, cobrança, validade das tabelas de maquininha
-  e eliminação dos documentos de clientes encerrados (cláusula 9.5);
+  lembretes de contrato, cadastros parados (dados apagados depois de ``SIGNUP_KEEP_DAYS``), aprovação tácita
+  (cláusula 6.2), faturamento, cobrança, validade das tabelas de maquininha e eliminação dos documentos de clientes
+  encerrados (cláusula 9.5);
 - resumo dos avisos para o administrador nas horas de ``ADMIN_DIGEST_HOURS``.
 
 Cada rotina registra a execução em ``job_runs``: reiniciar o servidor não repete nada no mesmo dia, e uma rotina que
@@ -20,7 +21,7 @@ from .. import offer_catalog
 from ..calendar_br import is_business_day
 from ..models import Client, ClientStatus, Notification, Offer, Opportunity, OpportunityStatus, audit, run_once
 from ..timeutil import fmt_date, fmt_datetime
-from . import billing, client_flow, compliance, contract_flow, retention
+from . import billing, client_flow, compliance, contract_flow, retention, signups
 from .common import drop_alternatives, notify_admin, opp_value_text, say, tell_client
 from .context import Services
 
@@ -82,6 +83,7 @@ def offers_check(sv: Services, s) -> int:
 DAILY = (
     ("obrigacoes", compliance.daily_compliance),
     ("contratos", contract_flow.contract_reminders),
+    ("cadastros", signups.cleanup),
     ("aprovacao_tacita", tacit_approvals),
     ("faturamento", billing.monthly_billing),
     ("cobranca", billing.invoice_followups),

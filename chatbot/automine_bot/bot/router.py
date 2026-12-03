@@ -1,7 +1,8 @@
 """Porta de entrada de cada evento do gateway: deduplica, descobre quem escreveu e chama o fluxo certo.
 
 - número de administrador (ou a conversa "comigo" do número do robô) → comandos (``admin``);
-- sem empresa ou em cadastro → ``onboarding``; contrato enviado → ``contract_flow``;
+- sem empresa ou em cadastro → ``onboarding``; contrato enviado → ``contract_flow``; *APAGAR* antes do contrato
+  assinado → ``signups`` (LGPD, art. 18);
 - cliente ativo ou suspenso → ``client_flow``; contrato encerrado → faturas e medição enquanto houver comissão a
   cobrar (cláusula 11.3), depois só o aviso e o encaminhamento à equipe.
 
@@ -17,7 +18,7 @@ from sqlalchemy import select
 
 from ..models import Client, ClientStatus, Contact, MessageLog
 from ..util import only_digits
-from . import admin, billing, client_flow, contract_flow, onboarding, texts
+from . import admin, billing, client_flow, contract_flow, onboarding, signups, texts
 from .common import get_or_create_contact, notify_admin, say
 from .context import Inbound, Services
 
@@ -103,7 +104,9 @@ def route(sv: Services, s, ev: Inbound) -> None:
         say(s, contact.wa_id, texts.UNSUPPORTED)
         return
 
-    if client is None or client.status == ClientStatus.ONBOARDING:
+    if (client is None or client.status in signups.STATUSES) and not ev.has_file and signups.wants_erasure(ev.body):
+        signups.erase_on_request(sv, s, ev, contact, client)
+    elif client is None or client.status == ClientStatus.ONBOARDING:
         onboarding.handle(sv, s, ev, contact)
     elif client.status == ClientStatus.AWAITING_SIGNATURE:
         contract_flow.handle_awaiting(sv, s, ev, contact, client)

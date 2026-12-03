@@ -166,3 +166,17 @@ def test_contracted_anticipation_rate(h, client_id):
     with h.sv.db.session() as s:
         assert s.get(Client, client_id).profile["antecipacao_contratada"] == {"Stone": 3.49}
         assert s.scalar(select(Opportunity).where(Opportunity.kind == "antecipacao")) is not None
+
+
+def test_pix_counts_only_what_the_switch_or_negotiation_leaves(h, client_id):
+    add(h, client_id, statement(date(2026, 11, 1), date(2026, 11, 30)), date(2026, 12, 2))
+    f = findings(h, client_id)
+    volume = 90_000.0  # R$ 30 mil no débito + R$ 60 mil no crédito em novembro
+    now = (30_000 * 1.99 + 60_000 * 3.99) / volume  # taxa média de cartão hoje: 3,32%
+    # taxa média que sobra em cada caminho, tirada da própria economia de cada um (só cartão: sem aluguel nem PIX)
+    after = min(now - f["troca_maquininha"].monthly / volume * 100, now - f["mdr"].monthly / volume * 100)
+    with h.sv.db.session() as s:
+        shift, pix = Refs(s)("pagamentos.desvio_pix") / 100, Refs(s)("taxa_alvo.pix")
+    assert f["pix"].monthly == pytest.approx(volume * shift * (after - pix) / 100, abs=0.05)
+    assert f["pix"].monthly < volume * shift * (now - pix) / 100  # antes, a redução da taxa entrava duas vezes
+    assert "A conta usa essa taxa" in f["pix"].calculation[1]

@@ -129,10 +129,13 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
         negotiate = {"exclusivo": group, "caminho": "negociacao"}
 
         # 0) Trocar sozinho pela oferta pública mais barata para o volume do cliente
+        switch = None
+        other_share = refs("pagamentos.outras_bandeiras") / 100
         if offers:
             days, how = offer_math.settlement_days(acq, payments.get("prazo_recebimento"))
-            ranked = offer_math.rank(acq, offers, refs("pagamentos.outras_bandeiras") / 100, days)
+            ranked = offer_math.rank(acq, offers, other_share, days)
             if ranked and ranked[0].saving >= max(refs("pagamentos.troca_minima"), 0.03 * ranked[0].current_cost):
+                switch = ranked[0]
                 out.append(_switch_finding(name, slug, acq, ranked, days, how, group))
 
         # 1) Cobrança acima do contratado: estorno + correção imediata
@@ -157,7 +160,8 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
         base = {b: min(eff[b], contracted.get(b, eff[b])) for b in eff}
         reneg = {b: targets[b] for b in base if b in targets and base[b] - targets[b] >= margin}
         saving, lines = compare_rates(mods, months, base, reneg)
-        if saving >= 1:
+        negotiated = saving >= 1
+        if negotiated:
             volume = sum(v.get("bruto", 0) for v in mods.values()) / months
             out.append(Finding(
                 front="pagamentos", kind="mdr", key=f"pagamentos:mdr:{slug}",
@@ -211,21 +215,36 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
                 actions=["Negociar a taxa de antecipação", "Desligar a antecipação automática quando o caixa permitir"],
             ))
 
-        # 5) Incentivo ao PIX
-        card_volume = sum((mods.get(b) or {}).get("bruto", 0.0) for b in CARD_BUCKETS) / months
+        # 5) Incentivo ao PIX, sobre a taxa de cartão que sobra depois da troca ou da negociação: a redução da taxa já
+        #    está naquelas economias e não pode ser contada de novo aqui
+        card = {b: mods[b]["bruto"] / months for b in CARD_BUCKETS if (mods.get(b) or {}).get("bruto")}
+        card_volume = sum(card.values())
         card_fees = sum((mods.get(b) or {}).get("taxa", 0.0) for b in CARD_BUCKETS) / months
         if card_volume > 0 and card_fees > 0:
             avg_rate = card_fees / card_volume * 100
+            after: dict[str, float] = {}
+            if switch is not None:
+                offered = switch.offer.rates(switch.card_volume, other_share)
+                after[f"da troca para a {switch.offer.provider}"] = sum(v * offered[b] for b, v in card.items()) / card_volume
+            if negotiated:
+                after[f"da negociação com a {name}"] = sum(v * reneg.get(b, base[b]) for b, v in card.items()) / card_volume
+            path, rate = min(after.items(), key=lambda kv: kv[1], default=(None, avg_rate))
+            if rate >= avg_rate:
+                path, rate = None, avg_rate
             shift = refs("pagamentos.desvio_pix") / 100
-            pix_saving = card_volume * shift * (avg_rate - targets["pix"]) / 100
+            pix_saving = card_volume * shift * (rate - targets["pix"]) / 100
             if pix_saving >= 20:
+                calc = [f"Cartões: {brl(card_volume)}/mês a {pct(avg_rate)} em média"]
+                if path:
+                    calc.append(f"Depois {path}: {pct(rate)} em média. A conta usa essa taxa, porque a redução já "
+                                "está naquela economia")
+                calc.append(f"Se {pct(shift * 100, 0)} migrar para PIX a {pct(targets['pix'])}: "
+                            f"{brl(card_volume * shift)}/mês × ({pct(rate)} − {pct(targets['pix'])}) = {brl(pix_saving)}/mês")
                 out.append(Finding(
                     front="pagamentos", kind="pix", key=f"pagamentos:pix:{slug}",
                     title="Levar parte das vendas no cartão para o PIX",
                     description="Um pequeno incentivo no PIX (ou PIX na própria maquininha) troca taxa de cartão por taxa quase zero.",
-                    monthly=round(pix_saving, 2), confidence="baixa", immediate=True,
-                    calculation=[f"Cartões: {brl(card_volume)}/mês a {pct(avg_rate)} em média",
-                                 f"Se {pct(shift * 100, 0)} migrar para PIX a {pct(targets['pix'])}: {brl(pix_saving)}/mês"],
+                    monthly=round(pix_saving, 2), confidence="baixa", immediate=True, calculation=calc,
                     actions=["Exibir QR Code PIX no caixa", "Oferecer pequeno desconto à vista no PIX"],
                 ))
     return [f for f in out if f.relevant]

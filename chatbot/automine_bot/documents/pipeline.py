@@ -5,13 +5,14 @@ import io
 import logging
 import zipfile
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import select
 
 from ..config import Settings
 from ..models import Client, Contact, Document
 from ..storage import Storage, sha256
-from ..timeutil import local_today
+from ..timeutil import local_today, utcnow
 from ..util import brl, pct
 from . import extractors, nfe, tables
 from .kinds import KINDS
@@ -93,10 +94,11 @@ class DocumentPipeline:
         self.llm = llm
 
     def ingest(self, session, *, client: Client | None, contact: Contact | None, data: bytes, filename: str,
-               mime: str, caption: str = "", expected_kind: str | None = None, source: str = "whatsapp") -> list[Ingested]:
+               mime: str, caption: str = "", expected_kind: str | None = None, source: str = "whatsapp",
+               received_at: datetime | None = None) -> list[Ingested]:
         name = (filename or "arquivo").strip()[:200]
         if name.lower().endswith(".zip") or mime in ("application/zip", "application/x-zip-compressed"):
-            return self._ingest_zip(session, client, contact, data, name, caption, expected_kind, source)
+            return self._ingest_zip(session, client, contact, data, name, caption, expected_kind, source, received_at)
         digest = sha256(data)
         if client is not None:
             dup = session.scalar(select(Document).where(Document.client_id == client.id, Document.sha256 == digest))
@@ -104,7 +106,8 @@ class DocumentPipeline:
                 return [Ingested(dup, dup.kind, dup.competence, dup.summary or "", dup.status == "revisar", duplicate=True)]
         path, _ = self.storage.put(data, "docs", suffix="")
         doc = Document(client_id=client.id if client else None, contact_id=contact.id if contact else None,
-                       filename=name, mime=mime, size=len(data), sha256=digest, storage_path=path, source=source)
+                       filename=name, mime=mime, size=len(data), sha256=digest, storage_path=path, source=source,
+                       created_at=received_at or utcnow())
         session.add(doc)
         session.flush()
         return [self._read(session, client, doc, data, caption, expected_kind)]
@@ -132,7 +135,7 @@ class DocumentPipeline:
         session.flush()
         return Ingested(doc, kind, doc.competence, doc.summary, needs_review)
 
-    def _ingest_zip(self, session, client, contact, data, name, caption, expected, source) -> list[Ingested]:
+    def _ingest_zip(self, session, client, contact, data, name, caption, expected, source, received_at) -> list[Ingested]:
         out: list[Ingested] = []
         total = 0
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
@@ -148,7 +151,7 @@ class DocumentPipeline:
                 mime = "application/xml" if inner_name.lower().endswith(".xml") else \
                     "application/pdf" if inner_name.lower().endswith(".pdf") else "application/octet-stream"
                 out += self.ingest(session, client=client, contact=contact, data=inner, filename=inner_name, mime=mime,
-                                   caption=caption, expected_kind=expected, source=source)
+                                   caption=caption, expected_kind=expected, source=source, received_at=received_at)
         return out
 
     def _extract(self, session, client, data, name, mime, caption, expected) -> tuple[str, dict, float]:

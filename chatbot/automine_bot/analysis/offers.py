@@ -21,6 +21,7 @@ COMPARED = CARD_BUCKETS + ("pix",)
 LABELS = {"debito": "Débito", "credito_vista": "Crédito à vista", "credito_2a6": "Crédito 2 a 6x",
           "credito_7a12": "Crédito 7 a 12x", "pix": "PIX", "voucher": "Vale-refeição"}
 INSTALLMENT_GAP = 1.5  # p.p. entre parcelado e à vista que indica antecipação embutida na taxa
+MIN_MONTHS = 0.5  # extrato de poucos dias: a média mensal não extrapola mais que o dobro (conservador)
 
 
 def settlement_label(days: int) -> str:
@@ -135,13 +136,25 @@ class Comparison:
         return self.current_cost - self.offer_cost
 
 
+def months_of(acq: dict) -> float:
+    """Meses de vendas nos extratos; mês pela metade conta pela fração coberta (``engine.build_profile``)."""
+    return max(MIN_MONTHS, float(acq.get("months") or 1))
+
+
+def monthly_rent(acq: dict) -> float:
+    """Aluguel por mês. É cobrado uma vez por mês: não cresce nem encolhe com os dias que o extrato cobre."""
+    if acq.get("aluguel_mensal") is not None:
+        return float(acq["aluguel_mensal"])
+    return (acq.get("aluguel") or 0.0) / max(1, round(months_of(acq)))
+
+
 def monthly_profile(acq: dict) -> tuple[dict[str, float], dict[str, float], float, float]:
     """Volume e taxa por modalidade, antecipação e aluguel — tudo por mês."""
-    months = max(1, int(acq.get("months") or 1))
+    months = months_of(acq)
     mods = acq.get("modalidades") or {}
     volume = {b: (v.get("bruto") or 0.0) / months for b, v in mods.items() if (v.get("bruto") or 0.0) > 0}
     fees = {b: (mods[b].get("taxa") or 0.0) / months for b in volume}
-    return volume, fees, (acq.get("antecipacao") or 0.0) / months, (acq.get("aluguel") or 0.0) / months
+    return volume, fees, (acq.get("antecipacao") or 0.0) / months, monthly_rent(acq)
 
 
 def settlement_days(acq: dict, override: int | None = None) -> tuple[int, str]:

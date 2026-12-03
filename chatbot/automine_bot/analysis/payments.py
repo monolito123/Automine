@@ -11,6 +11,7 @@ As economias dos dois caminhos levam ``evidence["exclusivo"]`` com o mesmo grupo
 """
 from __future__ import annotations
 
+from datetime import date
 from math import ceil
 
 from ..references import Refs
@@ -34,14 +35,14 @@ def effective_rates(modalidades: dict) -> dict[str, float]:
     return {b: (v["taxa"] / v["bruto"] * 100) for b, v in modalidades.items() if v.get("bruto")}
 
 
-def compare_rates(modalidades: dict, months: int, current: dict[str, float], proposed: dict[str, float]) -> tuple[float, list[str]]:
+def compare_rates(modalidades: dict, months: float, current: dict[str, float], proposed: dict[str, float]) -> tuple[float, list[str]]:
     """Economia mensal de trocar as taxas ``current`` por ``proposed`` no volume real do cliente."""
     total, lines = 0.0, []
     for bucket, label in BUCKETS.items():
         data = modalidades.get(bucket)
         if not data or not data.get("bruto") or bucket not in proposed or bucket not in current:
             continue
-        volume = data["bruto"] / max(months, 1)
+        volume = data["bruto"] / max(months, offer_math.MIN_MONTHS)
         diff = current[bucket] - proposed[bucket]
         if diff <= 0:
             continue
@@ -97,11 +98,19 @@ def _switch_finding(name: str, slug: str, acq: dict, ranked: list[offer_math.Com
         baseline={"taxas": {b: round(v, 4) for b, v in effective_rates(acq.get("modalidades") or {}).items()},
                   "adquirente": name, "custo_mensal": round(best.current_cost, 2),
                   "antecipacao_pct": round(anticipation_share(acq), 4),
-                  "aluguel_mensal": round((acq.get("aluguel") or 0.0) / max(1, int(acq.get("months") or 1)), 2)},
+                  "aluguel_mensal": round(offer_math.monthly_rent(acq), 2)},
         evidence={"exclusivo": group, "caminho": "troca", "oferta": offer.id, "provedor": offer.provider,
                   "oferta_conferida_em": offer.verified_at.isoformat(), "prazo_cliente": days,
                   "alternativas": [{"oferta": c.offer.id, "economia": round(c.saving, 2)} for c in ranked[1:4]]},
     )
+
+
+def _period(acq: dict) -> str:
+    """Período das vendas nos extratos, para a memória de cálculo (vazio se os extratos não têm datas)."""
+    period = acq.get("periodo")
+    if not period:
+        return ""
+    return f" (vendas de {fmt_date(date.fromisoformat(period[0]))} a {fmt_date(date.fromisoformat(period[1]))})"
 
 
 def analyze(profile: dict, refs: Refs) -> list[Finding]:
@@ -111,7 +120,7 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
     margin = refs("pagamentos.margem_minima")
     offers = profile.get("offers") or []
     for name, acq in (payments.get("acquirers") or {}).items():
-        months = max(1, int(acq.get("months") or 1))
+        months = offer_math.months_of(acq)
         mods = acq.get("modalidades") or {}
         eff = effective_rates(mods)
         contracted = (payments.get("contracted") or {}).get(name) or {}
@@ -138,7 +147,8 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
                 monthly=round(monthly, 2), one_off=round(refund, 2), confidence="alta", immediate=True,
                 requires_human=True,
                 calculation=[f"{BUCKETS[b]}: cobrado {pct(eff[b])} x contratado {pct(contracted[b])} "
-                             f"sobre {brl(mods[b]['bruto'])}" for b in over] + [f"Estorno do período: {brl(refund)}"],
+                             f"sobre {brl(mods[b]['bruto'])}" for b in over]
+                + [f"Estorno do período{_period(acq)}: {brl(refund)}"],
                 actions=[f"Abrir contestação na {name} com o extrato e o contrato (fazemos por você)"],
                 baseline={"taxas": {b: round(eff[b], 4) for b in eff}},
             ))
@@ -162,7 +172,7 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
             ))
 
         # 3) Aluguel de maquininhas
-        rent = (acq.get("aluguel") or 0.0) / months
+        rent = offer_math.monthly_rent(acq)
         target_rent = refs("taxa_alvo.aluguel_pos")
         if rent - target_rent >= 1:
             out.append(Finding(

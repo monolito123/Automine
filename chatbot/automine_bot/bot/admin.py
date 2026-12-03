@@ -14,7 +14,8 @@ from sqlalchemy import func, select
 
 from .. import offer_catalog, price_index
 from ..analysis.engine import build_profile
-from ..analysis.offers import CARD_BUCKETS, LABELS, bucket_rates, compare, settlement_days, settlement_label
+from ..analysis.offers import (CARD_BUCKETS, LABELS, bucket_rates, compare, monthly_rent, months_of, settlement_days,
+                               settlement_label)
 from ..analysis.payments import BUCKETS, compare_rates, effective_rates
 from ..calendar_br import add_business_days
 from ..documents.kinds import KINDS, REQUIREMENTS
@@ -56,7 +57,7 @@ _<cliente> = CNPJ, #id ou telefone · OP-n = código da economia_
 /reanalisar <cliente>
 /validar OP-n [mensal] [pontual] [nota]
 /proposta OP-n debito=0,99 vista=2,49 2a6=2,99 7a12=3,49 [aluguel=0] [antecipacao=1,49] [nota]
-/taxas <cliente> <adquirente> debito=1,2 vista=2,9 …
+/taxas <cliente> <adquirente> debito=1,2 vista=2,9 … [antecipacao=1,99]
 /ofertas [cliente] — maquininhas: catálogo ou comparação do cliente
 /ofertas <cliente> prazo 0|1|30|auto — em quantos dias ele recebe hoje
 /oferta <id> [ok|on|off] — ver, confirmar a tabela, ligar ou desligar
@@ -468,7 +469,8 @@ def cmd_attach(ctx: Ctx, rest: str) -> str:
         contract_flow.receive_signed(sv, s, ev, contacts[0], client, contract)
         return f"Contrato {contract.code} recebido e conferido: {(contract.validation or {}).get('decisao', '-')}."
     results = sv.pipeline.ingest(s, client=client, contact=None, data=ev.media, filename=ev.filename or "arquivo",
-                                 mime=ev.mime or "application/octet-stream", caption="", expected_kind=kind, source="admin")
+                                 mime=ev.mime or "application/octet-stream", caption="", expected_kind=kind, source="admin",
+                                 received_at=sv.now())
     if comp:
         for r in results:
             if not r.duplicate and r.document.competence is None:
@@ -790,7 +792,7 @@ def cmd_proposal(ctx: Ctx, rest: str) -> str:
     if found is None:
         raise AdminError("Não achei o extrato dessa maquininha no perfil do cliente.")
     name, acq = found
-    months = max(1, int(acq.get("months") or 1))
+    months = months_of(acq)
     mods = acq.get("modalidades") or {}
     slug = opp.dedupe_key.rsplit(":", 1)[-1]
     siblings = {o.kind: o for o in s.scalars(select(Opportunity).where(
@@ -815,7 +817,7 @@ def cmd_proposal(ctx: Ctx, rest: str) -> str:
         done.append(target)
     if "aluguel" in extra:
         target = siblings.get("aluguel_pos")
-        rent = (acq.get("aluguel") or 0.0) / months
+        rent = monthly_rent(acq)
         if target is not None and rent - extra["aluguel"] >= 1:
             _validate(target, ctx.actor, sv.now(), rent - extra["aluguel"], 0.0, note)
             target.calculation = [header, f"Aluguel atual {brl(rent)}/mês → proposta {brl(extra['aluguel'])}/mês"]
@@ -839,9 +841,9 @@ def cmd_rates(ctx: Ctx, rest: str) -> str:
     s, sv = ctx.s, ctx.sv
     c, tail = _client_and_rest(ctx, rest)
     words = tail.split()
-    rates, _extra, name = _parse_rates(words)
-    if not name or not rates:
-        raise AdminError("Use /taxas <cliente> <adquirente> debito=1,2 vista=2,9 2a6=3,4 …")
+    rates, extra, name = _parse_rates(words)
+    if not name or not (rates or "antecipacao" in extra):
+        raise AdminError("Use /taxas <cliente> <adquirente> debito=1,2 vista=2,9 2a6=3,4 … [antecipacao=1,99 (% ao mês)]")
     known = list(build_profile(s, c, sv.today())["payments"]["acquirers"])
     match = next((k for k in known if normalize(k) == normalize(name)), None)
     if match is None and known:
@@ -849,10 +851,14 @@ def cmd_rates(ctx: Ctx, rest: str) -> str:
     key = match or name
     prof = dict(c.profile or {})
     contracted = dict(prof.get("taxas_contratadas") or {})
-    contracted[key] = {**(contracted.get(key) or {}), **rates}
+    if rates:
+        contracted[key] = {**(contracted.get(key) or {}), **rates}
     prof["taxas_contratadas"] = contracted
+    if "antecipacao" in extra:
+        prof["antecipacao_contratada"] = {**(prof.get("antecipacao_contratada") or {}), key: extra["antecipacao"]}
     c.profile = prof
-    audit(s, ctx.actor, "taxas_contratadas", c.id, adquirente=key, taxas=rates)
+    audit(s, ctx.actor, "taxas_contratadas", c.id, adquirente=key, taxas=rates,
+          antecipacao_am=extra.get("antecipacao"))
     found = client_flow.analyze_and_report(sv, s, c)
     return f"Taxas contratadas de {key} registradas para {c.display_name}." + (
         f" A análise encontrou {len(found)} economia(s) nova(s)/atualizada(s)." if found else " Sem mudança na análise.")

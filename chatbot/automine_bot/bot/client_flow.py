@@ -300,7 +300,7 @@ def receive_files(sv: Services, s, ev: Inbound, contact: Contact, client: Client
             say(s, contact.wa_id, texts.TOO_LARGE.format(mb=sv.settings.max_doc_mb))
         return []
     results = sv.pipeline.ingest(s, client=client, contact=contact, data=ev.media, filename=ev.filename or "arquivo",
-                                 mime=ev.mime or "application/octet-stream", caption=ev.caption)
+                                 mime=ev.mime or "application/octet-stream", caption=ev.caption, received_at=sv.now())
     lines, review, new = register_results(sv, s, client, results)
     if review:
         notify_admin(sv, s, "doc_revisar", "Documento(s) para conferir: " + ", ".join(

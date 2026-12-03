@@ -2,7 +2,8 @@
 
 - análises pendentes (alguns segundos depois do último documento recebido);
 - rotina diária, em dias úteis a partir de ``DAILY_JOBS_HOUR``: obrigações mensais (lembrete, notificação, suspensão),
-  lembretes de contrato, aprovação tácita (cláusula 6.2), faturamento, cobrança e validade das tabelas de maquininha;
+  lembretes de contrato, aprovação tácita (cláusula 6.2), faturamento, cobrança, validade das tabelas de maquininha
+  e eliminação dos documentos de clientes encerrados (cláusula 9.5);
 - resumo dos avisos para o administrador nas horas de ``ADMIN_DIGEST_HOURS``.
 
 Cada rotina registra a execução em ``job_runs``: reiniciar o servidor não repete nada no mesmo dia, e uma rotina que
@@ -17,24 +18,15 @@ from sqlalchemy import select
 
 from .. import offer_catalog
 from ..calendar_br import is_business_day
-from ..models import Client, ClientStatus, JobRun, Notification, Offer, Opportunity, OpportunityStatus, audit
+from ..models import Client, ClientStatus, Notification, Offer, Opportunity, OpportunityStatus, audit, run_once
 from ..timeutil import fmt_date, fmt_datetime
-from . import billing, client_flow, compliance, contract_flow
+from . import billing, client_flow, compliance, contract_flow, retention
 from .common import drop_alternatives, notify_admin, opp_value_text, say, tell_client
 from .context import Services
 
 log = logging.getLogger(__name__)
 DIGEST_MAX_ITEMS = 50
 OFFER_WARNING_DAYS = 7  # aviso antes de a tabela de uma oferta vencer
-
-
-def _claim(s, job: str, key: str) -> bool:
-    """Reserva a execução (job, chave). False se já rodou."""
-    if s.scalar(select(JobRun.id).where(JobRun.job == job, JobRun.run_key == key)) is not None:
-        return False
-    s.add(JobRun(job=job, run_key=key))
-    s.flush()
-    return True
 
 
 def tacit_approvals(sv: Services, s) -> int:
@@ -72,7 +64,7 @@ def offers_check(sv: Services, s) -> int:
         if (last_day - today).days > OFFER_WARNING_DAYS:
             continue
         expired = today > last_day
-        if not _claim(s, "oferta_tabela", f"{row.id}:{row.verified_at.isoformat()}:{'vencida' if expired else 'aviso'}"):
+        if not run_once(s, "oferta_tabela", f"{row.id}:{row.verified_at.isoformat()}:{'vencida' if expired else 'aviso'}"):
             continue
         url = (row.spec or {}).get("url")
         where = f" em {url}" if url else ""
@@ -94,6 +86,7 @@ DAILY = (
     ("faturamento", billing.monthly_billing),
     ("cobranca", billing.invoice_followups),
     ("ofertas", offers_check),
+    ("guarda", retention.retention),
 )
 
 
@@ -103,13 +96,13 @@ def run_daily(sv: Services, today: date) -> dict:
         key = today.isoformat()
         try:
             with sv.db.session() as s:
-                if not _claim(s, name, key):
+                if not run_once(s, name, key):
                     continue
                 out[name] = fn(sv, s)
         except Exception as exc:  # noqa: BLE001 — uma rotina com erro não pode travar as outras
             log.exception("rotina diária %s falhou", name)
             with sv.db.session() as s:
-                _claim(s, name, key)
+                run_once(s, name, key)
                 notify_admin(sv, s, "erro_rotina", f"A rotina diária “{name}” falhou: {type(exc).__name__}: {exc}"[:400],
                              urgent=True)
             out[name] = "erro"
@@ -154,7 +147,7 @@ def tick(sv: Services) -> dict:
     for hour in sv.settings.digest_hours:
         if local.hour >= hour:
             with sv.db.session() as s:
-                if _claim(s, "resumo", f"{today.isoformat()}T{hour:02d}"):
+                if run_once(s, "resumo", f"{today.isoformat()}T{hour:02d}"):
                     stats["resumo"] = send_digest(sv, s)
     if stats:
         log.info("rotinas: %s", stats)

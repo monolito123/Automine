@@ -17,6 +17,12 @@ KEEP=${KEEP:-14}
 REMOTE_KEEP=${BACKUP_REMOTE_KEEP_DAYS:-$(env_get BACKUP_REMOTE_KEEP_DAYS)}
 REMOTE_KEEP=${REMOTE_KEEP:-30}
 OUT=${BACKUP_DIR:-backups}
+for days in "$KEEP" "$REMOTE_KEEP"; do
+  if [ "$days" -gt 30 ]; then
+    echo "AVISO: backups guardados por $days dias. O Anexo IV do contrato promete apagar as cópias de segurança" \
+      "dos documentos eliminados em até 30 dias: use BACKUP_KEEP_DAYS e BACKUP_REMOTE_KEEP_DAYS de até 30." >&2
+  fi
+done
 DB=data/bot/automine.db
 
 stamp=$(date -u +%Y%m%d-%H%M%S)

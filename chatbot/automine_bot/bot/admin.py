@@ -25,7 +25,7 @@ from ..references import Refs, set_reference
 from ..timeutil import competence_label, competence_of, fmt_date, fmt_datetime, previous_competence
 from ..transport import queue_document
 from ..util import brl, fmt_cnpj, mask_cpf, normalize, only_digits, parse_number, pct
-from . import billing, client_flow, compliance, contract_flow, texts
+from . import billing, client_flow, compliance, contract_flow, retention, texts
 from .common import (client_contacts, client_label, drop_alternatives, find_clients, find_opportunity, get_or_create_contact,
                      net_of, opp_block, opp_detail, opp_status_label, opp_value_text, plan_text, say, tell_client, totals)
 from .context import Inbound, Services
@@ -50,6 +50,7 @@ _<cliente> = CNPJ, #id ou telefone · OP-n = código da economia_
 /bloquear <cliente> <motivo> · /desbloquear <cliente>
 /dispensar <cliente> <documento> · /exigir <cliente> <documento>
 /encerrar <cliente> <motivo>
+/guardar <cliente> [motivo | fim] — documentos depois do encerramento (cláusula 9.5)
 /anexar <cliente> [tipo] [AAAA-MM] — na legenda de um arquivo
 
 *Economias*
@@ -296,7 +297,7 @@ def cmd_status(ctx: Ctx, rest: str) -> str:
         OutboxMessage.sent_at.is_(None), OutboxMessage.failed_at.is_(None))) or 0
     gateway = sv.state.get("gateway", "sem notícia desde que o bot iniciou")
     if not sv.settings.healthcheck_url:
-        monitor = "desligado (configure HEALTHCHECK_URL — docs/OPERACAO.md)"
+        monitor = "desligado (configure HEALTHCHECK_URL — docs/IMPLANTACAO.md, passo 9)"
     elif sv.state.get("heartbeat_at"):
         monitor = (f"último sinal {fmt_datetime(sv.state['heartbeat_at'])} "
                    f"({'ok' if sv.state.get('heartbeat_ok') else 'falha: ' + str(sv.state.get('heartbeat_note'))})")
@@ -390,7 +391,7 @@ def cmd_docs(ctx: Ctx, rest: str) -> str:
     docs = list(ctx.s.scalars(select(Document).where(Document.client_id == c.id).order_by(Document.id.desc()).limit(20)))
     if not docs:
         return f"{c.display_name}: nenhum documento ainda."
-    icon = {"processado": "✅", "revisar": "🟡", "erro": "❌", "conferido": "☑️"}
+    icon = {"processado": "✅", "revisar": "🟡", "erro": "❌", "conferido": "☑️", retention.DELETED: "🗑️"}
     return f"*Documentos de {c.display_name}* (últimos {len(docs)})\n" + "\n".join(
         f"{icon.get(d.status, '•')} #{d.id} {d.kind} {competence_label(d.competence) if d.competence else ''} — "
         f"{(d.summary or d.filename or '')[:90]}" for d in docs) + "\n\n/doc <id> mostra o arquivo; /doc <id> ok confirma."
@@ -406,6 +407,11 @@ def cmd_doc(ctx: Ctx, rest: str) -> str:
         raise AdminError("Documento não encontrado.")
     client = s.get(Client, doc.client_id) if doc.client_id else None
     action = normalize(parts[1]) if len(parts) > 1 else ""
+    if doc.status == retention.DELETED:
+        if action:
+            raise AdminError(f"O documento #{doc.id} foi eliminado: não há arquivo nem dados para conferir.")
+        return (f"#{doc.id} · {client.display_name if client else '-'} · {doc.kind} · {competence_label(doc.competence)} · "
+                f"{doc.summary or 'eliminado'}")
     if not action:
         queue_document(s, ctx.wa, doc.storage_path, doc.filename or f"documento-{doc.id}", mime=doc.mime or "application/pdf",
                        caption=f"Documento #{doc.id}")
@@ -634,12 +640,45 @@ def cmd_terminate(ctx: Ctx, rest: str) -> str:
         raise AdminError("Diga o motivo: /encerrar <cliente> <motivo>.")
     c.status, c.terminated_at = ClientStatus.TERMINATED, ctx.sv.now()
     c.lock_reason = reason
+    c.profile = {k: v for k, v in (c.profile or {}).items() if k != retention.NOTICES_KEY}  # prazos novos, avisos novos
     price_index.purge_client(ctx.s, c.id)  # preços dele saem da comparação entre clientes
     for ct in client_contacts(ctx.s, c):
         ct.state = "encerrado"
     audit(ctx.s, ctx.actor, "contrato_encerrado", c.id, motivo=reason[:300])
+    docs = retention.plan_lines(ctx.s, c, ctx.sv.today())
     return (f"{c.display_name} encerrado. Economias implementadas continuam faturadas até o fim da captura "
-            "(cláusula 11) — use /fatura quando houver realização.")
+            "(cláusula 11) — use /fatura quando houver realização."
+            + ("\n\n*Documentos (cláusula 9.5)*\n" + "\n".join(docs) + f"\nAntes de cada eliminação a equipe é avisada. "
+               f"Para segurar tudo (cobrança, contestação, processo): /guardar {c.cnpj} <motivo>" if docs else ""))
+
+
+def cmd_guard(ctx: Ctx, rest: str) -> str:
+    """Cláusula 9.5: o que fica e o que sai dos documentos depois do encerramento; segura ou libera a eliminação."""
+    c, arg = _client_and_rest(ctx, rest)
+    hold = retention.hold_of(c)
+    if normalize(arg) in ("fim", "liberar", "off"):
+        if not hold:
+            raise AdminError(f"{c.display_name} não tem guarda pedida.")
+        # avisos antigos não valem: cada eliminação ganha aviso novo, com 7 dias para baixar o que for preciso
+        c.profile = {k: v for k, v in (c.profile or {}).items() if k not in (retention.HOLD_KEY, retention.NOTICES_KEY)}
+        audit(ctx.s, ctx.actor, "guarda_liberada", c.id, motivo=hold.get("motivo"))
+        head = f"Guarda de {c.display_name} liberada: os prazos da cláusula 9.5 voltam a valer, sempre com aviso antes."
+    elif arg:
+        if len(arg) < 5:
+            raise AdminError("Diga o motivo: /guardar <cliente> <motivo> (cobrança, contestação, processo…).")
+        c.profile = {**(c.profile or {}), retention.HOLD_KEY: {"motivo": arg[:300], "por": ctx.actor,
+                                                               "em": ctx.sv.now().isoformat()}}
+        audit(ctx.s, ctx.actor, "guarda_pedida", c.id, motivo=arg[:300])
+        head = f"Nenhum documento de {c.display_name} será apagado até /guardar {c.cnpj} fim. Motivo: {arg[:300]}"
+    else:
+        head = f"*Documentos de {c.display_name}*" + (
+            f"\n⏸️ Guarda pedida em {fmt_date(datetime.fromisoformat(hold['em']))}: {hold['motivo']} — nada sai até "
+            f"/guardar {c.cnpj} fim" if hold else "")
+    if c.status != ClientStatus.TERMINATED or c.terminated_at is None:
+        return head + "\n\nContrato em vigor: os documentos ficam enquanto ele durar (cláusula 9.5)."
+    lines = retention.plan_lines(ctx.s, c, ctx.sv.today()) or ["• nenhum documento guardado"]
+    return (head + f"\n\nEncerrado em {fmt_date(retention.ended_on(c))}. Pela cláusula 9.5:\n" + "\n".join(lines)
+            + ("" if hold or arg else f"\n\nPara segurar tudo (cobrança, contestação, processo): /guardar {c.cnpj} <motivo>"))
 
 
 # --------------------------------------------------------------------------- economias
@@ -1192,7 +1231,7 @@ COMMANDS = {
     "anexar": cmd_attach, "contrato": cmd_contract, "ativar": cmd_activate, "recusar": cmd_reject, "vincular": cmd_link,
     "msg": cmd_msg, "pausar": cmd_pause, "retomar": cmd_resume, "bloquear": cmd_lock, "suspender": cmd_lock,
     "desbloquear": cmd_unlock, "liberar": cmd_unlock, "dispensar": cmd_waive, "exigir": cmd_require,
-    "encerrar": cmd_terminate, "ops": cmd_ops, "economias": cmd_ops, "reanalisar": cmd_reanalyze,
+    "encerrar": cmd_terminate, "guardar": cmd_guard, "ops": cmd_ops, "economias": cmd_ops, "reanalisar": cmd_reanalyze,
     "validar": cmd_validate, "proposta": cmd_proposal, "taxas": cmd_rates, "descartar": cmd_discard,
     "ofertas": cmd_offers, "oferta": cmd_offer,
     "aprovar": cmd_approve, "implementado": cmd_implemented, "implementada": cmd_implemented,

@@ -20,6 +20,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    select,
 )
 from sqlalchemy.ext.mutable import MutableDict, MutableList
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -432,6 +433,15 @@ def next_code(session, name: str, prefix: str, width: int = 6) -> str:
     counter.value += 1
     session.flush()
     return f"{prefix}{counter.value:0{width}d}"
+
+
+def run_once(session, job: str, key: str) -> bool:
+    """Reserva a execução (rotina, chave) em ``job_runs``. False se já rodou."""
+    if session.scalar(select(JobRun.id).where(JobRun.job == job, JobRun.run_key == key)) is not None:
+        return False
+    session.add(JobRun(job=job, run_key=key))
+    session.flush()
+    return True
 
 
 def audit(session, actor: str, action: str, client_id: int | None = None, entity: str | None = None,

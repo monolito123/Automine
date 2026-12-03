@@ -185,7 +185,8 @@ SECTIONS: list[dict] = [
         "id": "dados", "titulo": "Dados pessoais, inteligência artificial e sigilo",
         "resumo": "Seus documentos ficam cifrados e só são usados para encontrar economias. Não treinamos IA com seus "
                   "dados. Usamos dados anonimizados e agregados para melhorar as referências de mercado e "
-                  "comparar preços entre clientes, sem identificar ninguém.",
+                  "comparar preços entre clientes, sem identificar ninguém. Encerrado o contrato, apagamos as cópias "
+                  "em até 30 dias e guardamos só o que comprova as comissões, pelos prazos do Anexo IV.",
         "clausulas": [
             "Na análise feita segundo as instruções da CONTRATANTE, ela é controladora e a INTERMEDIADORA operadora dos "
             "dados pessoais; para finalidades próprias (faturamento, cobrança, obrigações legais e exercício de direitos) "
@@ -204,8 +205,9 @@ SECTIONS: list[dict] = [
             "ou dados sensíveis dispensáveis. Incidentes relevantes serão comunicados entre as partes em até 24 horas da "
             "ciência.",
             "As partes guardarão sigilo sobre as informações recebidas durante o contrato e por 5 anos após o término. "
-            "Encerrada a finalidade, as cópias operacionais serão eliminadas em até 30 dias, ressalvada a guarda exigida "
-            "por lei ou necessária ao exercício de direitos.",
+            "Encerrada a finalidade, as cópias operacionais serão eliminadas em até 30 dias e as cópias de segurança no "
+            "rodízio seguinte, ressalvada a guarda exigida por lei ou necessária ao exercício de direitos, inclusive a "
+            "cobrança das comissões e a defesa em contestações e processos, pelos prazos do Anexo IV.",
         ],
     },
     {

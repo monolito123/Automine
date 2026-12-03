@@ -11,7 +11,7 @@ from ..analysis.commission import commission_on
 from ..analysis.engine import build_months
 from ..analysis.measurement import MEASURABLE, measure
 from ..calendar_br import add_business_days, competence_due_date
-from ..models import Client, ClientStatus, Invoice, JobRun, Opportunity, OpportunityStatus, Realization, audit, next_code
+from ..models import Client, ClientStatus, Invoice, Opportunity, OpportunityStatus, Realization, audit, next_code, run_once
 from ..pix import br_code
 from ..timeutil import competence_label, competence_of, fmt_date, previous_competence, to_local
 from ..transport import queue_document
@@ -62,14 +62,6 @@ LOW_SHARE = 0.5  # medido abaixo da metade do esperado: a equipe confere antes d
 PURCHASE_KINDS = ("preco_compra", "benchmark_compra")
 
 
-def _once(s, job: str, key: str) -> bool:
-    if s.scalar(select(JobRun.id).where(JobRun.job == job, JobRun.run_key == key)) is not None:
-        return False
-    s.add(JobRun(job=job, run_key=key))
-    s.flush()
-    return True
-
-
 def register_measured(sv: Services, s, client: Client) -> list[tuple[Opportunity, Realization]]:
     """Cláusulas 7.3 e 7.4: com o documento do mês, a economia deixa de ser presumida e passa a ser medida.
 
@@ -98,8 +90,8 @@ def register_measured(sv: Services, s, client: Client) -> list[tuple[Opportunity
                 continue
             r = s.scalar(select(Realization).where(Realization.opportunity_id == opp.id, Realization.period == comp))
             if r is not None and r.invoice_id is not None:
-                if abs(r.amount - m.amount) > max(10.0, 0.1 * r.amount) and _once(s, "medicao_faturada",
-                                                                                 f"{opp.id}:{comp}:{m.amount:.2f}"):
+                if abs(r.amount - m.amount) > max(10.0, 0.1 * r.amount) and run_once(
+                        s, "medicao_faturada", f"{opp.id}:{comp}:{m.amount:.2f}"):
                     notify_admin(sv, s, "medicao_divergente",
                                  f"{opp.code} {competence_label(comp)}: os documentos medem {brl(m.amount)}, mas a fatura "
                                  f"já cobrou {brl(r.amount)} ({r.method}). Concilie com o cliente: /ops {opp.code}",

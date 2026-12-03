@@ -101,7 +101,8 @@ class DocumentPipeline:
             return self._ingest_zip(session, client, contact, data, name, caption, expected_kind, source, received_at)
         digest = sha256(data)
         if client is not None:
-            dup = session.scalar(select(Document).where(Document.client_id == client.id, Document.sha256 == digest))
+            dup = session.scalar(select(Document).where(Document.client_id == client.id, Document.sha256 == digest,
+                                                        Document.status != "eliminado"))
             if dup is not None:
                 return [Ingested(dup, dup.kind, dup.competence, dup.summary or "", dup.status == "revisar", duplicate=True)]
         path, _ = self.storage.put(data, "docs", suffix="")

@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -362,6 +363,28 @@ class Offer(Base):
     source: Mapped[str] = mapped_column(String(10), default="pacote")  # pacote | equipe
     updated_by: Mapped[str] = mapped_column(String(30), default="sistema")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class PricePoint(Base):
+    """Preço unitário pago numa compra (item de NF-e com código de barras): base da comparação anônima entre clientes.
+
+    Refeito a cada análise do cliente a partir das notas processadas; apagado quando o contrato é encerrado.
+    """
+
+    __tablename__ = "price_points"
+    __table_args__ = (Index("ix_price_points_product_date", "product", "issued_on"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    product: Mapped[str] = mapped_column(String(40))  # gtin:7891234567895
+    description: Mapped[str] = mapped_column(String(120), default="")
+    unit: Mapped[str] = mapped_column(String(12), default="")
+    quantity: Mapped[float] = mapped_column(Float)
+    unit_price: Mapped[float] = mapped_column(Float)
+    supplier_cnpj: Mapped[str | None] = mapped_column(String(14))
+    supplier_name: Mapped[str | None] = mapped_column(String(120))
+    uf: Mapped[str | None] = mapped_column(String(2))
+    issued_on: Mapped[date] = mapped_column(Date)
 
 
 class Notification(Base):

@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import func, select
 
-from .. import offer_catalog
+from .. import offer_catalog, price_index
 from ..analysis.engine import build_profile
 from ..analysis.offers import CARD_BUCKETS, LABELS, bucket_rates, compare, settlement_days, settlement_label
 from ..analysis.payments import BUCKETS, compare_rates, effective_rates
@@ -624,6 +624,7 @@ def cmd_terminate(ctx: Ctx, rest: str) -> str:
         raise AdminError("Diga o motivo: /encerrar <cliente> <motivo>.")
     c.status, c.terminated_at = ClientStatus.TERMINATED, ctx.sv.now()
     c.lock_reason = reason
+    price_index.purge_client(ctx.s, c.id)  # preços dele saem da comparação entre clientes
     for ct in client_contacts(ctx.s, c):
         ct.state = "encerrado"
     audit(ctx.s, ctx.actor, "contrato_encerrado", c.id, motivo=reason[:300])
@@ -646,6 +647,16 @@ def cmd_ops(ctx: Ctx, rest: str) -> str:
                 extra.append(f"{label}: " + ", ".join(f"{k} {v}" for k, v in ev[key].items() if v))
         if ev.get("captura_inicio"):
             extra.append(f"Captura desde {competence_label(ev['captura_inicio'])}")
+        if ev.get("benchmark"):
+            extra.append("*Fornecedores mais baratos* (só para a equipe: peça cotação em nome do cliente, sem citar outras "
+                         "empresas)")
+            for b in ev["benchmark"][:10]:
+                sellers = "; ".join(f"{m.get('fornecedor') or 'fornecedor'}"
+                                    + (f" ({fmt_cnpj(m['cnpj'])})" if m.get("cnpj") else "")
+                                    + f" {brl(m['preco'])} em {fmt_date(date.fromisoformat(m['data']))}"
+                                    for m in b.get("mais_baratos") or [])
+                extra.append(f"• {b['descricao'][:40]} ({b['unidade']}): cliente {brl(b['referencia'])} · mediana "
+                             f"{brl(b['mediana'])} ({b['empresas']} empresas, {b['regiao']}) — {sellers or 'sem fornecedor'}")
         realized = list(s.scalars(select(Realization).where(Realization.opportunity_id == opp.id).order_by(Realization.period)))
         if realized:
             extra.append("Realizado: " + "; ".join(f"{competence_label(r.period)} {brl(r.amount)} ({r.method})"

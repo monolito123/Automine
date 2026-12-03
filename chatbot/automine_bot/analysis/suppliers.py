@@ -19,7 +19,7 @@ def product_key(item: dict) -> str:
     return f"{item.get('ncm') or ''}|{' '.join(words)}|{normalize(item.get('unidade'))}"
 
 
-def _months_span(dates: list[str]) -> int:
+def months_span(dates: list[str]) -> int:
     comps = sorted({d[:7] for d in dates if d})
     if not comps:
         return 1
@@ -45,7 +45,7 @@ def analyze_suppliers(profile: dict, refs: Refs) -> list[Finding]:
         spread = (avg - best["valor_unitario"]) / avg * 100 if avg else 0
         if spread < min_spread:
             continue
-        months = _months_span([i.get("data") or "" for i in group])
+        months = months_span([i.get("data") or "" for i in group])
         saving = (avg - best["valor_unitario"]) * qty / months
         suppliers = {i.get("fornecedor") or i.get("fornecedor_cnpj") for i in group}
         rows.append((saving, group[0].get("descricao") or key, avg, best, spread, len(suppliers)))

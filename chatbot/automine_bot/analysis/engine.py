@@ -6,14 +6,15 @@ from datetime import date
 
 from sqlalchemy import select
 
+from .. import price_index
 from ..models import Client, Document, Opportunity, OpportunityStatus, next_code
 from ..offer_catalog import offers_for_analysis
 from ..references import Refs
 from ..timeutil import local_today
-from . import banking, payments, suppliers, tax, utilities
+from . import banking, benchmark, payments, suppliers, tax, utilities
 from .findings import Finding
 
-ANALYZERS = (tax.analyze, payments.analyze, suppliers.analyze, utilities.analyze, banking.analyze)
+ANALYZERS = (tax.analyze, payments.analyze, suppliers.analyze, benchmark.analyze, utilities.analyze, banking.analyze)
 
 
 def _merge_modalities(target: dict, source: dict) -> None:
@@ -101,6 +102,7 @@ def build_profile(session, client: Client, today: date | None = None) -> dict:
         profile["payments"]["contracted"].setdefault(name, {}).update(rates)
     profile["payments"]["prazo_recebimento"] = (client.profile or {}).get("prazo_recebimento")
     profile["offers"] = offers_for_analysis(session, profile["today"]) if profile["payments"]["acquirers"] else []
+    profile["peer_prices"] = price_index.peer_prices(session, client, profile["purchase_items"], profile["today"])
     return profile
 
 
@@ -119,6 +121,7 @@ def run_analysis(session, client: Client, today: date | None = None) -> list[tup
     """Atualiza as oportunidades do cliente. Devolve [(oportunidade, 'nova'|'atualizada')]."""
     refs = Refs(session)
     profile = build_profile(session, client, today)
+    price_index.store_points(session, client, profile["purchase_items"])  # entra na comparação dos outros clientes
     findings = find_opportunities(profile, refs)
     existing = {o.dedupe_key: o for o in session.scalars(select(Opportunity).where(Opportunity.client_id == client.id))}
     changes: list[tuple[Opportunity, str]] = []

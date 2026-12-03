@@ -44,6 +44,13 @@ DEFAULTS: dict[tuple[str, str], tuple[float, str, str, str]] = {
     ("bancos", "custo_boleto"): (1.50, "R$", "Custo de emissão por boleto", "referência — revisar"),
     # Fornecedores e estoque
     ("fornecedores", "dispersao_minima"): (3.0, "%", "Diferença mínima de preço entre compras do mesmo item", "regra interna"),
+    ("fornecedores", "benchmark_minimo"): (3.0, "empresas", "Mínimo de outras empresas com o mesmo item para comparar "
+                                           "preços (anonimato)", "regra interna — não baixar de 3"),
+    ("fornecedores", "benchmark_janela"): (180.0, "dias", "Compras consideradas na comparação entre clientes", "regra interna"),
+    ("fornecedores", "benchmark_diferenca_minima"): (5.0, "%", "Diferença mínima para a mediana das outras empresas",
+                                                     "regra interna"),
+    ("fornecedores", "benchmark_diferenca_maxima"): (60.0, "%", "Diferença acima disso costuma ser embalagem diferente: "
+                                                     "o item fica fora", "regra interna"),
     ("estoque", "custo_manutencao_am"): (1.5, "% a.m.", "Custo de manter estoque parado (capital, espaço, perdas)", "referência — revisar"),
     ("estoque", "dias_parado"): (90.0, "dias", "Sem venda há mais de N dias = estoque parado", "regra interna"),
 }

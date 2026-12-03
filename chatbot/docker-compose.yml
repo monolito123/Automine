@@ -45,6 +45,7 @@ services:
       ANTHROPIC_API_KEY: ""
       SIGNING_P12_PASSWORD: ""
       BACKUP_PASSPHRASE: ""
+      HEALTHCHECK_URL: ""  # o sinal do monitor externo sai do bot
     volumes:
       - ./data/whatsapp:/data
     ports:

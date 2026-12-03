@@ -28,6 +28,7 @@ def handle_event(sv: Services, payload: dict) -> None:
     ev = Inbound.from_payload(payload)
     if ev.event == "connection":
         sv.state["gateway"] = GATEWAY_STATUS.get(ev.status or "", ev.status or "desconhecido")
+        sv.state["whatsapp_ok"] = ev.status == "open"
         if payload.get("me"):
             sv.state["me"] = only_digits(str(payload["me"]))
         if ev.status == "logged_out":

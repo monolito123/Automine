@@ -5,6 +5,7 @@ Padrões pensados para custo zero: IA paga desligada, OCR local ligado.
 """
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -113,6 +114,10 @@ class Settings:
     analysis_debounce_seconds: int = 40  # espera sem novos arquivos antes de analisar (evita uma mensagem por arquivo)
     daily_jobs_hour: int = 8  # hora local das rotinas diárias (lembretes, bloqueios, faturas)
 
+    # Monitor externo (ex.: Healthchecks.io): sinal a cada N minutos; sem sinal ou com /fail, o serviço avisa a equipe
+    healthcheck_url: str = ""
+    healthcheck_minutes: int = 5
+
     company: Company = field(default_factory=Company)
 
     @property
@@ -128,6 +133,16 @@ class Settings:
 
     def with_overrides(self, **kwargs) -> "Settings":
         return replace(self, **kwargs)
+
+
+def _healthcheck_url(url: str) -> str:
+    """URL de ping do monitor externo; inválida, o monitor fica desligado (o robô sobe mesmo assim)."""
+    url = (url or "").strip()
+    if url and not url.startswith("https://"):
+        logging.getLogger(__name__).error(
+            "HEALTHCHECK_URL ignorada: precisa começar com https:// (ex.: https://hc-ping.com/<código>)")
+        return ""
+    return url
 
 
 def load_settings() -> Settings:
@@ -180,5 +195,7 @@ def load_settings() -> Settings:
         admin_forward_docs=_env("ADMIN_FORWARD_DOCS", "revisar").lower(),
         analysis_debounce_seconds=_env_int("ANALYSIS_DEBOUNCE_SECONDS", 40),
         daily_jobs_hour=_env_int("DAILY_JOBS_HOUR", 8),
+        healthcheck_url=_healthcheck_url(_env("HEALTHCHECK_URL")),
+        healthcheck_minutes=max(1, _env_int("HEALTHCHECK_MINUTES", 5)),
         company=company,
     )

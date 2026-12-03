@@ -294,8 +294,16 @@ def cmd_status(ctx: Ctx, rest: str) -> str:
     queued = s.scalar(select(func.count()).select_from(OutboxMessage).where(
         OutboxMessage.sent_at.is_(None), OutboxMessage.failed_at.is_(None))) or 0
     gateway = sv.state.get("gateway", "sem notícia desde que o bot iniciou")
+    if not sv.settings.healthcheck_url:
+        monitor = "desligado (configure HEALTHCHECK_URL — docs/OPERACAO.md)"
+    elif sv.state.get("heartbeat_at"):
+        monitor = (f"último sinal {fmt_datetime(sv.state['heartbeat_at'])} "
+                   f"({'ok' if sv.state.get('heartbeat_ok') else 'falha: ' + str(sv.state.get('heartbeat_note'))})")
+    else:
+        monitor = "ligado, primeiro sinal no próximo ciclo"
     lines = [f"📊 *Automine — {fmt_datetime(sv.now())}*",
              f"WhatsApp: {gateway}" + (f" · número {sv.state['me']}" if sv.state.get("me") else ""),
+             f"Monitor externo: {monitor}",
              "",
              "*Clientes:* " + " · ".join(f"{STATUS_LABEL.get(k, k)} {v}" for k, v in sorted(by_status.items())) if by_status
              else "*Clientes:* nenhum ainda",

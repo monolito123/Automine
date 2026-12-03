@@ -18,6 +18,7 @@ from .bot.context import Services, build_services
 from .bot.jobs import tick
 from .bot.router import GATEWAY_STATUS, handle_event
 from .config import Settings, load_settings
+from .heartbeat import heartbeat
 from .models import OutboxMessage
 from .transport import GatewayTransport, OutboxSender, Transport
 from .util import only_digits
@@ -80,6 +81,7 @@ async def _refresh_gateway(sv: Services, gw: Transport) -> None:
     status = await gw.status()
     if status.get("me"):
         sv.state["me"] = only_digits(str(status["me"]))
+    sv.state["whatsapp_ok"] = bool(status.get("connected"))
     if status.get("connected"):
         sv.state["gateway"] = GATEWAY_STATUS["open"]
     elif status.get("logged_out"):
@@ -93,8 +95,14 @@ async def _scheduler(sv: Services, gw: Transport) -> None:
         try:
             await _refresh_gateway(sv, gw)
             await asyncio.to_thread(tick, sv)
-        except Exception:  # noqa: BLE001 — o agendador nunca pode morrer
+            sv.state.pop("tick_error", None)
+        except Exception as exc:  # noqa: BLE001 — o agendador nunca pode morrer
             log.exception("erro nas rotinas agendadas")
+            sv.state["tick_error"] = type(exc).__name__  # só o nome: a mensagem pode ter dados de cliente
+        try:
+            await asyncio.to_thread(heartbeat, sv)  # depois das rotinas: só sinaliza “vivo” se o ciclo rodou
+        except Exception:  # noqa: BLE001
+            log.exception("erro no sinal do monitor externo")
         await asyncio.sleep(TICK_SECONDS)
 
 

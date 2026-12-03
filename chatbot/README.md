@@ -6,7 +6,7 @@ Assistente que atende os clientes da Automine pelo WhatsApp do começo ao fim, s
 2. **Envia o contrato** em PDF, espera a **assinatura gov.br**, confere a assinatura no próprio servidor e **libera o acesso** daquele número na hora.
 3. **Pede os documentos certos** (PGDAS-D, guias, folha, extratos da maquininha, XML de notas, contas de consumo, extratos bancários), lê cada um **sem IA paga** e mostra na hora as **economias imediatas** com a memória de cálculo:
    - tributário: Fator R, segregação de receitas monofásicas e com ICMS-ST, troca de regime, guias pagas em dobro, multas por atraso;
-   - maquininhas e gateways: taxa efetiva por modalidade, cobrança acima do contratado, aluguel e antecipação, e a comparação com as tabelas públicas (InfinitePay, Mercado Pago): o cliente escolhe entre **trocar sozinho** ou deixar a equipe **negociar**. Venda online (link de pagamento, loja virtual) sai separada da maquininha, com taxas-alvo de gateway, e a tarifa de cada **boleto** pago é comparada com a referência;
+   - maquininhas e gateways: taxa efetiva por modalidade, cobrança acima do contratado, aluguel e antecipação, e a comparação com as tabelas públicas (InfinitePay, Mercado Pago): o cliente escolhe entre **trocar sozinho** ou deixar a equipe **negociar**. Venda online (link de pagamento, loja virtual) sai separada da maquininha: é comparada só com gateways online (troca de gateway) e com as taxas-alvo de gateway, e a tarifa de cada **boleto** pago é comparada com a referência;
    - fornecedores e estoque: mesmo produto comprado mais caro, parado no estoque, e o preço que **outras empresas clientes** pagam pelo mesmo produto (só a mediana, sem identificar ninguém);
    - energia, água, telefonia e tarifas bancárias.
 4. Manda para a **equipe validar** as economias que dependem de negociação (maquininha, fornecedor). Depois da validação, o cliente **aprova pelo WhatsApp**, ou a economia conta como aprovada pelo silêncio, nos termos do contrato.
@@ -17,6 +17,8 @@ Assistente que atende os clientes da Automine pelo WhatsApp do começo ao fim, s
 A Automine só ganha comissão sobre a economia gerada. Por isso o robô registra a linha de base de cada economia, o período de captura e a aprovação, que sustentam a cobrança.
 
 Quando um contrato é encerrado, o robô continua faturando as economias implementadas até o fim da captura (cláusula 11.3), com o cliente vendo e pagando as faturas pelo WhatsApp. Ele também apaga as cópias dos documentos em até 30 dias (cláusula 9.5) e guarda só o que prova as comissões, pelos prazos do Anexo IV, sempre com aviso à equipe antes. Quem começa o cadastro e não assina tem os dados apagados depois de 90 dias sem resposta (LGPD), com aviso antes, ou na hora, se pedir.
+
+Os direitos do titular (LGPD) também passam pelo robô, em qualquer fase: *MEUS DADOS* traz na hora o resumo do que está guardado, para quê e até quando; declaração completa, correção e eliminação viram pedidos com prazo de 15 dias, lembrados à equipe (`/lgpd`). O CPF digitado na conversa fica mascarado no histórico, e o texto das conversas de clientes encerrados sai junto com as provas de comissão.
 
 ## Como funciona
 
@@ -102,7 +104,7 @@ Detalhes e sugestões de economia: [docs/CUSTOS.md](docs/CUSTOS.md).
 | `automine_bot/documents/` | leitura de documentos (PDF, foto, planilha, OFX, XML de NF-e) |
 | `automine_bot/analysis/` | cálculo das economias e da comissão |
 | `automine_bot/contracts/` | contrato v2 (texto, PDF, página do site, validação da assinatura) |
-| `automine_bot/data/` | tabelas públicas de maquininhas da vitrine (`ofertas.json`) |
+| `automine_bot/data/` | tabelas públicas de maquininhas e gateways online da vitrine (`ofertas.json`) |
 | `gateway/` | conexão com o WhatsApp (Node + Baileys) |
 | `deploy/` | instalação na Oracle, backup, restauração, atualização e status |
 | `scripts/` | configuração inicial, simulador e geração da página do contrato |

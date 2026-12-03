@@ -1,5 +1,5 @@
 {
-  "_leia": "Ofertas públicas de maquininhas usadas na comparação 'trocar sozinho'. Taxas em % sobre a venda. 'faixas' vão da menor para a maior: 'ate' é o limite de vendas com cartão por mês (R$) e null quer dizer 'acima da faixa anterior'. 'parcelado' lista as taxas de 2x a 12x. 'outras_bandeiras' são as taxas de Elo, Amex e Hipercard, quando diferentes. Ao atualizar, mude 'verificado_em': o robô troca a versão do banco quando a data daqui for mais nova.",
+  "_leia": "Ofertas públicas de maquininhas usadas na comparação 'trocar sozinho'. Taxas em % sobre a venda. 'faixas' vão da menor para a maior: 'ate' é o limite de vendas com cartão por mês (R$) e null quer dizer 'acima da faixa anterior'. 'parcelado' lista as taxas de 2x a 12x. 'outras_bandeiras' são as taxas de Elo, Amex e Hipercard, quando diferentes. Ao atualizar, mude 'verificado_em': o robô troca a versão do banco quando a data daqui for mais nova. 'canal' separa maquininha ('presencial', o padrão) de gateway de venda online ('online': link de pagamento, loja virtual): cada extrato só é comparado com ofertas do próprio canal, e a oferta online pode não ter débito.",
   "ofertas": [
     {
       "id": "infinitepay-1-dia",
@@ -147,6 +147,69 @@
           "ate": null,
           "taxas": {"pix": 0.49, "debito": 1.25, "credito_vista": 3.08,
                     "parcelado": [6.29, 7.34, 8.24, 9.11, 10.72, 11.60, 11.69, 11.71, 11.72, 11.78, 11.89]}
+        }
+      ]
+    },
+    {
+      "id": "mercadopago-link-na-hora",
+      "provedor": "Mercado Pago",
+      "plano": "Link de pagamento, recebimento na hora",
+      "canal": "online",
+      "recebimento": "na hora (alguns vendedores novos recebem em 7 dias)",
+      "prazo_dias": 0,
+      "mensalidade": 0.0,
+      "aceita_voucher": false,
+      "url": "https://www.mercadopago.com.br/ferramentas-para-vender/link-de-pagamento",
+      "fonte": "página oficial do link de pagamento do Mercado Pago",
+      "verificado_em": "2026-12-03",
+      "observacao": "Venda online por link de pagamento, sem mensalidade. Parcelado sem juros para o comprador: a tarifa de processamento mais o acréscimo da parcela (2x 2,53% a 12x 17,28%). Boleto e débito virtual ficam fora da comparação (a tarifa do boleto aparece com valores diferentes nas páginas do Mercado Pago).",
+      "faixas": [
+        {
+          "ate": null,
+          "taxas": {"pix": 0.99, "credito_vista": 4.98,
+                    "parcelado": [7.51, 9.60, 11.67, 13.64, 14.94, 16.22, 17.48, 18.71, 19.91, 21.10, 22.26]}
+        }
+      ]
+    },
+    {
+      "id": "mercadopago-link-14-dias",
+      "provedor": "Mercado Pago",
+      "plano": "Link de pagamento, recebimento em 14 dias",
+      "canal": "online",
+      "recebimento": "em 14 dias",
+      "prazo_dias": 14,
+      "mensalidade": 0.0,
+      "aceita_voucher": false,
+      "url": "https://www.mercadopago.com.br/ferramentas-para-vender/link-de-pagamento",
+      "fonte": "página oficial do link de pagamento do Mercado Pago",
+      "verificado_em": "2026-12-03",
+      "observacao": "Venda online por link de pagamento, sem mensalidade. Parcelado sem juros para o comprador: a tarifa de processamento mais o acréscimo da parcela (2x 2,53% a 12x 17,28%). Boleto e débito virtual ficam fora da comparação (a tarifa do boleto aparece com valores diferentes nas páginas do Mercado Pago).",
+      "faixas": [
+        {
+          "ate": null,
+          "taxas": {"pix": 0.99, "credito_vista": 4.48,
+                    "parcelado": [7.01, 9.10, 11.17, 13.14, 14.44, 15.72, 16.98, 18.21, 19.41, 20.60, 21.76]}
+        }
+      ]
+    },
+    {
+      "id": "mercadopago-link-30-dias",
+      "provedor": "Mercado Pago",
+      "plano": "Link de pagamento, recebimento em 30 dias",
+      "canal": "online",
+      "recebimento": "em 30 dias",
+      "prazo_dias": 30,
+      "mensalidade": 0.0,
+      "aceita_voucher": false,
+      "url": "https://www.mercadopago.com.br/ferramentas-para-vender/link-de-pagamento",
+      "fonte": "página oficial do link de pagamento do Mercado Pago",
+      "verificado_em": "2026-12-03",
+      "observacao": "Venda online por link de pagamento, sem mensalidade. Parcelado sem juros para o comprador: a tarifa de processamento mais o acréscimo da parcela (2x 2,53% a 12x 17,28%). Boleto e débito virtual ficam fora da comparação (a tarifa do boleto aparece com valores diferentes nas páginas do Mercado Pago).",
+      "faixas": [
+        {
+          "ate": null,
+          "taxas": {"pix": 0.99, "credito_vista": 3.99,
+                    "parcelado": [6.52, 8.61, 10.68, 12.65, 13.95, 15.23, 16.49, 17.72, 18.92, 20.11, 21.27]}
         }
       ]
     }

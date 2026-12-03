@@ -1,4 +1,4 @@
-"""Ofertas públicas de maquininhas: quanto o cliente pagaria em cada uma, com o volume real dele.
+"""Ofertas públicas de maquininhas e de gateways online: quanto o cliente pagaria em cada uma, com o volume real dele.
 
 As taxas vêm da tabela pública de cada adquirente (catálogo em ``data/ofertas.json``, guardado no banco) ou de propostas
 que a equipe registra com ``/oferta nova``. A comparação é justa porque:
@@ -7,7 +7,10 @@ que a equipe registra com ``/oferta nova``. A comparação é justa porque:
 - Elo, Amex e Hipercard costumam custar mais: entram com a parcela de ``pagamentos.outras_bandeiras``;
 - só concorrem ofertas que pagam pelo menos tão rápido quanto o cliente recebe hoje (quem recebe em 1 dia não é
   empurrado para um plano de 30 dias só porque a taxa é menor);
-- o custo de hoje soma taxas, antecipação e aluguel; vale-refeição fica de fora e continua na solução atual.
+- o custo de hoje soma taxas, antecipação e aluguel; vale-refeição fica de fora e continua na solução atual;
+- cada oferta tem um canal (``canal``: presencial ou online): a venda pela maquininha só é comparada com maquininhas e
+  a venda por link de pagamento ou loja virtual só com gateways online. Oferta online pode não ter débito: quem vende
+  no débito pela internet fica sem comparação (a conta seria incompleta).
 """
 from __future__ import annotations
 
@@ -17,6 +20,8 @@ from datetime import date
 from ..util import brl, pct
 
 CARD_BUCKETS = ("debito", "credito_vista", "credito_2a6", "credito_7a12")
+CHANNELS = ("presencial", "online")
+REQUIRED = {"presencial": CARD_BUCKETS, "online": CARD_BUCKETS[1:]}  # gateway online: débito é raro e opcional
 COMPARED = CARD_BUCKETS + ("pix",)
 LABELS = {"debito": "Débito", "credito_vista": "Crédito à vista", "credito_2a6": "Crédito 2 a 6x",
           "credito_7a12": "Crédito 7 a 12x", "pix": "PIX", "voucher": "Vale-refeição"}
@@ -67,6 +72,7 @@ class OfferSpec:
     source: str = ""
     notes: str = ""
     public: bool = True  # tabela pública do site; False = proposta obtida pela equipe
+    channel: str = "presencial"  # presencial (maquininha) | online (link de pagamento, loja virtual)
 
     @classmethod
     def from_dict(cls, d: dict) -> "OfferSpec":
@@ -78,8 +84,11 @@ class OfferSpec:
             raise ValueError(f"oferta {d.get('id')}: só a última faixa pode ser 'acima de' (ate = null)")
         if limits[:-1] != sorted(limits[:-1]):
             raise ValueError(f"oferta {d.get('id')}: faixas fora de ordem")
+        channel = str(d.get("canal") or "presencial")
+        if channel not in CHANNELS:
+            raise ValueError(f"oferta {d.get('id')}: canal deve ser presencial ou online")
         for t in tiers:
-            missing = [b for b in CARD_BUCKETS if b not in bucket_rates(t.get("taxas"))]
+            missing = [b for b in REQUIRED[channel] if b not in bucket_rates(t.get("taxas"))]
             if missing:
                 raise ValueError(f"oferta {d.get('id')}: faltam taxas de {', '.join(missing)}")
         days = int(d.get("prazo_dias", 1))
@@ -90,7 +99,7 @@ class OfferSpec:
             upfront=float(d["custo_inicial"]) if d.get("custo_inicial") else None,
             monthly_fee=float(d.get("mensalidade") or 0.0), voucher=bool(d.get("aceita_voucher")),
             url=d.get("url") or None, source=str(d.get("fonte") or ""), notes=str(d.get("observacao") or ""),
-            public=bool(d.get("publica", True)),
+            public=bool(d.get("publica", True)), channel=channel,
         )
 
     @property

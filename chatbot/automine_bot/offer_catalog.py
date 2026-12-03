@@ -69,10 +69,10 @@ def stale_offers(session, today: date) -> list[Offer]:
 
 
 def team_offer(session, offer_id: str, provider_and_plan: str, days: int, rates: dict[str, float],
-               monthly_fee: float, today: date, actor: str) -> Offer:
-    """Proposta da equipe (faixa única) que passa a valer para todos os clientes na comparação."""
+               monthly_fee: float, today: date, actor: str, channel: str = "presencial") -> Offer:
+    """Proposta da equipe (faixa única) que passa a valer para todos os clientes do canal na comparação."""
     provider, _, plan = provider_and_plan.partition(",")
-    raw = {"id": offer_id, "provedor": provider.strip(), "plano": plan.strip() or "proposta negociada",
+    raw = {"id": offer_id, "provedor": provider.strip(), "plano": plan.strip() or "proposta negociada", "canal": channel,
            "recebimento": settlement_label(days), "prazo_dias": days, "mensalidade": monthly_fee,
            "aceita_voucher": "voucher" in rates, "fonte": "proposta registrada pela equipe Automine", "publica": False,
            "verificado_em": today.isoformat(), "faixas": [{"ate": None, "taxas": rates}]}

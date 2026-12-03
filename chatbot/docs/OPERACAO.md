@@ -42,7 +42,7 @@ Para ajustar as taxas-alvo de maquininha e outros valores de referência das est
 
 Com o extrato da maquininha, o robô calcula quanto o cliente paga hoje em cada modalidade (débito, crédito à vista, parcelado, PIX) e mostra dois caminhos:
 
-- **Trocar sozinho** por uma oferta da vitrine: a economia sai na hora, calculada sobre as vendas reais do cliente e na faixa de volume certa de cada oferta. A vitrine traz as tabelas publicadas pela InfinitePay (recebimento na hora, em 1 dia útil ou sem antecipação) e pelo Mercado Pago (Point Pro 3, na hora), em `automine_bot/data/ofertas.json`.
+- **Trocar sozinho** por uma oferta da vitrine: a economia sai na hora, calculada sobre as vendas reais do cliente e na faixa de volume certa de cada oferta. A vitrine traz as tabelas publicadas pela InfinitePay (recebimento na hora, em 1 dia útil ou sem antecipação) e pelo Mercado Pago (Point Pro 3, na hora; link de pagamento na hora, em 14 ou em 30 dias), em `automine_bot/data/ofertas.json`. Cada oferta tem um canal: maquininha só concorre com a venda presencial, gateway online só com a venda pela internet.
 - **Negociar** com a maquininha atual: vai para a equipe validar com `/proposta`.
 
 O cliente escolhe. Aprovar um caminho descarta o outro, e os totais contam só o melhor dos dois, nunca a soma.
@@ -54,7 +54,7 @@ O cliente escolhe. Aprovar um caminho descarta o outro, e os totais contam só o
 - A troca só aparece se economizar pelo menos R$ 30/mês e 3% do custo atual, para valer o trabalho de trocar.
 - Elo, Amex e Hipercard custam mais: entram com a parcela de referência dessas bandeiras nas vendas (`/ref pagamentos.outras_bandeiras`, 10%).
 - Cada tabela vale **120 dias** depois de conferida (`/ref pagamentos.validade_ofertas`). O robô avisa 7 dias antes. Vencida, a oferta sai das comparações até alguém conferir o site do provedor e mandar `/oferta <id> ok`. Se as taxas mudaram, atualize o `ofertas.json` (com a nova data em `verificado_em`) e reinicie o robô.
-- Uma condição que a equipe conseguiu também pode entrar na vitrine: `/oferta nova …`. Para o cliente, ela aparece como "proposta que a Automine obteve", e a equipe passa o contato para ele contratar.
+- Uma condição que a equipe conseguiu também pode entrar na vitrine: `/oferta nova …` (com a palavra `online` depois do prazo, para gateway de venda online, em que o débito é opcional). Para o cliente, ela aparece como "proposta que a Automine obteve", e a equipe passa o contato para ele contratar.
 
 ### Vendas online e boleto
 
@@ -62,7 +62,8 @@ Venda por link de pagamento, loja virtual ou checkout não vira maquininha: o cu
 
 - **Como ele sabe o canal:** pela coluna de canal (canal de venda, meio de captura, origem) ou pelo que a linha diz ("Point", "maquininha", "TEF" contra "link de pagamento", "checkout", "e-commerce", "boleto"). Linha sem indicação ("Crédito", "Débito") conta como maquininha, a não ser que a maioria das vendas do arquivo seja online (relatório do checkout) ou, quando nenhuma linha diz nada, o nome do arquivo ou a legenda digam que é venda online. Menos de 3 vendas num canal é engano de rótulo e fica no outro. Gateways que só vendem online (Asaas, Pagar.me, Iugu, Stripe, PayPal, Vindi, Ebanx, Appmax, Yampi, Moip, Zoop, PagHiper, Efí) são online por inteiro.
 - **Duas adquirentes no mesmo arquivo:** a parte online de quem também tem maquininha aparece como outra adquirente, por exemplo "Mercado Pago (online)". Cada parte tem as suas economias e é medida separada. Use o nome completo em `/taxas`, por exemplo `/taxas <cliente> Mercado Pago (online) vista=3,99`.
-- **Sem troca por maquininha:** a parte online nunca entra na vitrine. A economia vem da negociação com o gateway (`/proposta`), estimada contra as taxas-alvo de gateway (`/ref taxa_alvo_online.credito_vista`, 3,69%; débito 1,99%; 2 a 6x 4,29%; 7 a 12x 4,79%; PIX 0,99%), mais altas que as de maquininha porque venda sem cartão presente custa mais. Ajuste com as propostas reais que a equipe conseguir.
+- **Troca só por outro gateway:** a parte online é comparada com as ofertas de gateway da vitrine (hoje, o link de pagamento do Mercado Pago), nunca com maquininha. A troca vira "Trocar o gateway das vendas online (…) pelo …", com os passos de criar a conta e migrar os links e o checkout aos poucos, e é medida no extrato do gateway novo. Quem vende no débito pela internet fica sem comparação quando a oferta não tem débito; boleto fica fora da conta da troca.
+- **Negociação:** a economia também pode vir da negociação com o gateway atual (`/proposta`), estimada contra as taxas-alvo de gateway (`/ref taxa_alvo_online.credito_vista`, 3,69%; débito 1,99%; 2 a 6x 4,29%; 7 a 12x 4,79%; PIX 0,99%), mais altas que as de maquininha porque venda sem cartão presente custa mais. Ajuste com as propostas reais que a equipe conseguir.
 - **PIX no checkout:** a mesma conta do PIX da maquininha, com a taxa-alvo de PIX online.
 - **Boleto:** tarifa fixa por boleto pago. O robô divide a tarifa pelos boletos pagos (vencidos e não pagos ficam fora) e compara com `/ref bancos.custo_boleto` (R$ 1,50). Aponta a economia a partir de R$ 0,30 por boleto e R$ 10/mês. Depois de negociar: `/proposta OP-n boleto=1,79`.
 - **Resumo em PDF** que mistura maquininha e venda online não dá para separar: o robô negocia, mas não sugere troca. No `/ofertas <cliente>`, a equipe vê o aviso para pedir o extrato em planilha. O resumo também não diz quantos boletos foram pagos, então a economia de boleto só sai do extrato em planilha.
@@ -161,11 +162,13 @@ O contrato promete eliminar as cópias em até 30 dias depois do encerramento, g
 | Provas de comissão | documentos das frentes com economia aprovada, implementada ou realizada (linha de base e medição), e tudo o que chega depois do encerramento | 5 anos depois do término ou do vencimento ou pagamento da última fatura, o que vier por último; nunca com fatura em aberto |
 | Economias apresentadas | documentos das frentes com economia apresentada ao cliente e não aprovada | 12 meses depois do término: se o cliente implementar sozinho nesse prazo, a comissão é devida (cláusulas 6.3 e 11.3) |
 | Cópias operacionais | todo o resto | até 30 dias depois do término (no último dia útil do prazo) |
+| Texto do histórico de mensagens | as conversas pelo canal oficial (aprovações, contestações, avisos) | junto com as provas de comissão; fica o registro de cada mensagem (número, sentido, tipo e data), sem o texto |
 
 - O `/encerrar` já mostra esse plano, com as datas. `/guardar <cliente>` mostra de novo.
 - A equipe recebe um aviso **7 dias antes** de cada eliminação, para baixar o que precisar (`/docs` e `/doc <id>`). Se a data já passou quando o aviso sai (cliente encerrado antes desta rotina existir, servidor parado), a eliminação fica para 7 dias depois do aviso: nada sai sem aviso.
 - **Cobrança, contestação ou processo?** `/guardar <cliente> <motivo>` segura tudo até `/guardar <cliente> fim`. Ao liberar, cada eliminação ganha um aviso novo.
 - Eliminar apaga o arquivo e o que o robô leu dele (valores, resumo, nome do arquivo). Fica só o registro (tipo, competência, tamanho, hash e data), marcado com 🗑️ no `/docs`, para a auditoria.
+- **CPF fora do histórico:** o CPF digitado na conversa (no cadastro ou depois) é guardado mascarado no histórico de mensagens (`***.456.789-**`). O cadastro e o contrato guardam o CPF completo, porque precisam dele. O histórico gravado antes desta regra é mascarado uma vez, na primeira rotina diária.
 - Os backups guardam cópias por até 30 dias (`BACKUP_KEEP_DAYS` e `BACKUP_REMOTE_KEEP_DAYS`). Não aumente esses prazos: o Anexo IV promete que as cópias de segurança saem no rodízio seguinte. Se um backup antigo for restaurado, a rotina apaga de novo o que já tinha saído.
 
 ## Cadastros que não chegam ao contrato
@@ -175,10 +178,26 @@ Quem começa o cadastro informa CNPJ, nome, CPF e e-mail e recebe um contrato co
 - **Prazo:** 90 dias sem nenhuma mensagem da pessoa (`SIGNUP_KEEP_DAYS`, mínimo 30). Qualquer resposta reinicia a contagem.
 - **Aviso 7 dias antes:** a pessoa recebe um último convite para concluir, com a data (o robô oferece o contrato de novo ou repete a pergunta que ficou sem resposta), e a equipe recebe o aviso no resumo. `/guardar <cliente> <motivo>` segura; `/guardar <cliente>` mostra a data.
 - **O que sai:** o cadastro da empresa, os números ligados a ele, os contratos não assinados (registro e PDF), os arquivos que a pessoa mandou, o histórico de mensagens desses números e os avisos da equipe sobre o cadastro. A auditoria continua mostrando o que aconteceu e quando, mas as ações da pessoa passam a constar como "titular", sem o telefone. O registro da eliminação guarda só o CNPJ, para responder a quem perguntar o que foi feito com os dados.
-- **A pedido:** respondendo `APAGAR` (ou "apagar meus dados") antes de assinar, a pessoa apaga tudo na hora (LGPD, art. 18, VI) e a equipe é avisada. Se já houver contrato assinado em conferência ou guarda pedida, o pedido vai para a equipe, que responde em até 15 dias.
+- **A pedido:** respondendo `APAGAR` (ou "apagar meus dados") antes de assinar, a pessoa apaga tudo na hora (LGPD, art. 18, VI) e a equipe é avisada. Se já houver contrato assinado em conferência ou guarda pedida, o pedido vai para a equipe, que responde em até 15 dias (registrado no `/lgpd`, com lembretes).
 - **Números que só mandaram mensagem**, sem confirmar a empresa, saem no mesmo prazo, sem aviso.
 - **Ficam de fora:** contrato assinado esperando `/ativar` ou `/recusar` (a equipe precisa decidir) e empresa que já foi cliente (essa segue a cláusula 9.5).
 - O que já chegou à equipe pelo WhatsApp (resumos e avisos) continua no celular dela; os backups saem no rodízio de 30 dias.
+
+## Pedidos do titular (LGPD)
+
+Qualquer pessoa que fala com o robô pode, em qualquer fase (inclusive com o atendimento suspenso por falta de documentos), exercer os direitos da LGPD pela conversa:
+
+| A pessoa escreve | O robô faz |
+|---|---|
+| `MEUS DADOS`, "LGPD", "quais dados vocês têm sobre mim?" | manda na hora o resumo (art. 19, I): cadastro com CPF e e-mail mascarados, documentos guardados por tipo e período, contrato, economias, faturas, número de mensagens, para quê e até quando (com o contrato encerrado, a data de cada grupo da cláusula 9.5) |
+| `DECLARAÇÃO COMPLETA` ("cópia dos meus dados") | registra o pedido da declaração completa (art. 19, II) e avisa a equipe com urgência: prazo de 15 dias |
+| `CORRIGIR e-mail nome@empresa.com.br` ("atualizar meus dados") | registra o pedido de correção (art. 18, III) e repassa à equipe cada mensagem com o dado certo. Antes da assinatura, o cadastro tem o próprio *corrigir* |
+| `APAGAR MEUS DADOS` ("excluir meu cadastro") | antes da assinatura, `APAGAR` apaga na hora. Com contrato em vigor, explica que os dados são necessários para cumpri-lo (art. 7º, V), mostra o que acontece depois do encerramento e registra o pedido para a equipe. Com contrato encerrado, mostra o prazo de cada grupo de documentos |
+| `APAGAR` sozinho, depois de assinar | pergunta se a pessoa quer pedir a eliminação dos dados |
+
+- Cada pedido tem **15 dias** de prazo. A equipe recebe o aviso na hora, de novo 3 dias antes do vencimento e no atraso; o `/status` mostra quantos estão abertos.
+- A equipe responde pela conversa (pelo celular ou `/msg`) e registra: `/lgpd <cliente> ok [nº] [nota]`. `/lgpd` lista os abertos; `/lgpd <cliente>` mostra o histórico de pedidos do cliente.
+- O mesmo pedido repetido não gera novo aviso; o pedido e a resposta ficam na auditoria.
 
 ## Comandos da equipe
 
@@ -197,14 +216,15 @@ Quem começa o cadastro informa CNPJ, nome, CPF e e-mail e recebe um contrato co
 | `/msg <cliente> <texto>` | mandar mensagem pelo robô |
 | `/pausar <cliente\|telefone> [horas]` · `/retomar …` | silenciar o robô numa conversa |
 | `/bloquear` · `/desbloquear` · `/dispensar` · `/exigir` · `/encerrar` | acesso e obrigações |
+| `/lgpd [cliente]` · `/lgpd <cliente> ok [nº] [nota]` | pedidos de titulares (LGPD) com prazo de 15 dias: listar e registrar a resposta |
 | `/guardar <cliente> [motivo \| fim]` | documentos de cliente encerrado (cláusula 9.5) e dados de cadastro parado: ver o plano e as datas, segurar ou liberar a eliminação |
 | `/ops [cliente\|OP-n] [validacao\|estimadas\|validadas\|aprovadas\|implementadas\|descartadas]` | economias |
 | `/reanalisar <cliente>` | refazer a análise |
 | `/validar OP-n [mensal] [pontual] [nota]` | registrar o valor negociado |
 | `/proposta OP-n debito=… vista=… 2a6=… 7a12=… [aluguel=…] [antecipacao=…] [boleto=…]` | proposta de maquininha ou gateway: calcula a economia com o volume real (boleto em R$ por boleto pago) |
 | `/taxas <cliente> <adquirente> debito=… vista=… [antecipacao=…]` | informar as taxas contratadas atuais, inclusive a de antecipação (% ao mês) |
-| `/ofertas [cliente]` · `/ofertas <cliente> prazo 0\|1\|30\|auto` | vitrine de maquininhas: o catálogo ou a comparação de um cliente; em quantos dias ele recebe hoje |
-| `/oferta <id> [ok\|on\|off]` · `/oferta nova <id> <prazo> debito=… vista=… 2a6=… 7a12=… [pix=…] <provedor>, <plano>` | ver, confirmar a tabela, ligar, desligar ou cadastrar uma oferta |
+| `/ofertas [cliente]` · `/ofertas <cliente> prazo 0\|1\|30\|auto` | vitrine de maquininhas e gateways online: o catálogo ou a comparação de um cliente, canal por canal; em quantos dias ele recebe hoje |
+| `/oferta <id> [ok\|on\|off]` · `/oferta nova <id> <prazo> [online] debito=… vista=… 2a6=… 7a12=… [pix=…] <provedor>, <plano>` | ver, confirmar a tabela, ligar, desligar ou cadastrar uma oferta (online: débito opcional) |
 | `/descartar OP-n` · `/aprovar OP-n` · `/implementado OP-n [AAAA-MM]` · `/realizado OP-n <valor> [AAAA-MM]` | ciclo da economia |
 | `/fatura <cliente> [AAAA-MM]` · `/pago FAT-…` · `/cancelar FAT-… <motivo>` | faturas |
 | `/ref [categoria.chave valor [fonte]]` | valores de referência das estimativas |

@@ -23,7 +23,7 @@ from .db import Database
 from .models import MessageLog, OutboxMessage
 from .storage import Storage
 from .timeutil import utcnow
-from .util import split_message
+from .util import redact_cpf, split_message
 
 log = logging.getLogger(__name__)
 
@@ -229,6 +229,6 @@ class OutboxSender:
                 row.sent_at = utcnow()
                 row.gateway_id = gateway_id or None
                 s.add(MessageLog(wa_message_id=gateway_id or None, wa_id=row.wa_id, direction="out",
-                                 msg_type=row.kind, body=(row.text or row.filename or "")[:4000]))
+                                 msg_type=row.kind, body=redact_cpf(row.text or row.filename or "")[:4000]))
             sent += 1
         return sent

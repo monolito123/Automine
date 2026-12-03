@@ -240,10 +240,16 @@ def test_pdf_mixing_both_channels_gets_no_machine_suggestion(h, client_id):
     assert "mistura maquininha e venda online" in reply
 
 
-def test_team_sees_online_part_outside_the_machine_offers(h, client_id):
+def test_team_compares_each_channel_with_its_own_offers(h, client_id):
     add(h, client_id, tables.parse_acquirer_statement(mercado_pago(), "mercado pago"))
     reply = texts_to(h.send(ADMIN, f"/ofertas {CNPJ}"), ADMIN)
-    assert "*Mercado Pago (online)*: venda online" in reply and "*Mercado Pago*: R$ 9.300,00/mês em cartão" in reply
+    machine, online = (next(part for part in reply.split("\n\n") if part.startswith(f"*{name}*:"))
+                       for name in ("Mercado Pago", "Mercado Pago (online)"))
+    assert "R$ 9.300,00/mês em cartão" in machine and "Link de pagamento" not in machine
+    assert "R$ 6.000,00/mês em cartão" in online and "Mercado Pago (Link de pagamento, recebimento na hora)" in online
+    assert "Point" not in online
+    catalog = texts_to(h.send(ADMIN, "/ofertas"), ADMIN)
+    assert "mercadopago-link-na-hora — Mercado Pago (Link de pagamento, recebimento na hora) · venda online" in catalog
     reply = texts_to(h.send(ADMIN, f"/taxas {CNPJ} Mercado Pago (online) vista=3,99"), ADMIN)
     assert "Taxas contratadas de Mercado Pago (online) registradas" in reply
     with h.sv.db.session() as s:
@@ -283,3 +289,43 @@ def test_each_channel_is_measured_on_its_own_sales(h, client_id):
     assert boleto.amount == pytest.approx(20 * 1.5) and boleto.lines == [
         "Boletos pagos: 20 × (R$ 4,99 → R$ 3,49) = R$ 30,00"]
     assert measure("boleto", {"adquirente": "Mercado Pago", "custo_boleto": 4.99}, {}, october) is None
+
+
+def gateway_rows(month: list[date], card_fee: float, pix_fee: float) -> list[list[str]]:
+    """Venda só online: 40 links de R$ 200 no crédito à vista e 10 PIX de R$ 100, com as tarifas dadas."""
+    rows = [["Data da venda", "Canal de venda", "Meio de pagamento", "Parcelas", "Valor bruto", "Tarifa", "Valor líquido",
+             "Status"]]
+    rows += [sale(month[i % len(month)], "Link de pagamento", "Cartão de crédito", 1, 200.0, card_fee) for i in range(40)]
+    return rows + [sale(d, "Link de pagamento", "Pix", 1, 100.0, pix_fee) for d in month[:10]]
+
+
+def test_online_sales_switch_to_a_cheaper_gateway_and_are_measured_there(h, client_id):
+    expensive = gateway_rows(OCTOBER, 12.98, 1.99)  # crédito a 6,49% e PIX a 1,99%
+    expensive[0][1] = "Origem"  # outro gateway, outro layout: a origem diz que é venda online
+    add(h, client_id, tables.parse_acquirer_statement(expensive, "extrato asaas.csv"))
+    switch = findings(h, client_id)["asaas"]["troca_maquininha"]
+    assert switch.title == "Trocar o gateway das vendas online (Asaas) pelo Mercado Pago"
+    assert switch.monthly == pytest.approx(8000 * (6.49 - 4.98) / 100 + 1000 * (1.99 - 0.99) / 100)
+    assert switch.evidence["oferta"] == "mercadopago-link-na-hora"  # recebe em até 1 dia: os planos de 14 e 30 ficam fora
+    assert switch.evidence["provedor"] == "Mercado Pago (online)"
+    assert switch.actions[0].startswith("Criar a conta no Mercado Pago em https://www.mercadopago.com.br/")
+    assert "as suas vendas online custariam" in switch.description
+
+    november = [date(2026, 11, d) for d in range(1, 31)]
+    add(h, client_id, tables.parse_acquirer_statement(gateway_rows(november, 9.96, 0.99), "mercado pago novembro.csv"),
+        received=date(2026, 12, 1))
+    with h.sv.db.session() as s:
+        month = engine.build_months(s, s.get(Client, client_id))["2026-11"]
+    measured = measure("troca_maquininha", switch.baseline, switch.evidence, month)
+    assert measured.amount == pytest.approx(switch.monthly) and measured.source == "extrato da Mercado Pago (online)"
+
+
+def test_team_registers_an_online_gateway_proposal_without_debit(h):
+    reply = texts_to(h.send(ADMIN, "/oferta nova gw-parceiro 1 online vista=3,49 2a6=5,2 7a12=7,9 pix=0,8 Gateway X, "
+                                   "parceria Automine"), ADMIN)
+    assert "Oferta gw-parceiro registrada: Gateway X (parceria Automine), recebe em 1 dia útil" in reply
+    detail = texts_to(h.send(ADMIN, "/oferta gw-parceiro"), ADMIN)
+    assert "*gw-parceiro* — Gateway X (parceria Automine) · venda online" in detail
+    assert "faixa única: à vista 3,49% · 2 a 6x 5,20% · 7 a 12x 7,90% · PIX 0,80%" in detail and "débito" not in detail
+    assert "Faltam as taxas de: Débito" in texts_to(h.send(ADMIN, "/oferta nova pos-x 1 vista=3 2a6=5 7a12=7 POS X, a"),
+                                                    ADMIN)

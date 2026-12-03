@@ -2,7 +2,8 @@
 
 - número de administrador (ou a conversa "comigo" do número do robô) → comandos (``admin``);
 - sem empresa ou em cadastro → ``onboarding``; contrato enviado → ``contract_flow``; *APAGAR* antes do contrato
-  assinado → ``signups`` (LGPD, art. 18);
+  assinado → ``signups`` (LGPD, art. 18); *MEUS DADOS*, declaração, correção e eliminação em qualquer fase →
+  ``privacy`` (LGPD, arts. 18 e 19);
 - cliente ativo ou suspenso → ``client_flow``; contrato encerrado → faturas e medição enquanto houver comissão a
   cobrar (cláusula 11.3), depois só o aviso e o encaminhamento à equipe.
 
@@ -17,8 +18,8 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from ..models import Client, ClientStatus, Contact, MessageLog
-from ..util import only_digits
-from . import admin, billing, client_flow, contract_flow, onboarding, signups, texts
+from ..util import only_digits, redact_cpf
+from . import admin, billing, client_flow, contract_flow, onboarding, privacy, signups, texts
 from .common import get_or_create_contact, notify_admin, say
 from .context import Inbound, Services
 
@@ -46,7 +47,7 @@ def handle_event(sv: Services, payload: dict) -> None:
                 _human_reply(sv, s, ev)
                 return
             s.add(MessageLog(wa_message_id=ev.id, wa_id=ev.wa_id, direction="in", msg_type=ev.type,
-                             body=(ev.body or ev.filename or "")[:4000]))
+                             body=redact_cpf(ev.body or ev.filename or "")[:4000]))
             s.flush()
             route(sv, s, ev)
     except Exception as exc:  # noqa: BLE001 — o cliente sempre recebe uma resposta e a equipe é avisada
@@ -54,7 +55,7 @@ def handle_event(sv: Services, payload: dict) -> None:
         with sv.db.session() as s:
             if not _seen(s, ev):  # o gateway reenvia em caso de erro: não processa de novo
                 s.add(MessageLog(wa_message_id=ev.id, wa_id=ev.wa_id, direction="in", msg_type="erro",
-                                 body=(ev.body or ev.filename or "")[:4000]))
+                                 body=redact_cpf(ev.body or ev.filename or "")[:4000]))
             if is_admin(sv, ev):
                 say(s, ev.wa_id, f"⚠️ Erro ao executar: {type(exc).__name__}: {exc}"[:500])
             else:
@@ -69,7 +70,8 @@ def _seen(s, ev: Inbound) -> bool:
 
 
 def _human_reply(sv: Services, s, ev: Inbound) -> None:
-    s.add(MessageLog(wa_message_id=ev.id, wa_id=ev.wa_id, direction="out", msg_type="humano", body=(ev.body or "")[:4000]))
+    s.add(MessageLog(wa_message_id=ev.id, wa_id=ev.wa_id, direction="out", msg_type="humano",
+                     body=redact_cpf(ev.body or "")[:4000]))
     contact = s.scalar(select(Contact).where(Contact.wa_id == ev.wa_id))
     if contact is not None:
         contact.human_pause_until = sv.now() + timedelta(minutes=sv.settings.human_pause_minutes)
@@ -104,8 +106,11 @@ def route(sv: Services, s, ev: Inbound) -> None:
         say(s, contact.wa_id, texts.UNSUPPORTED)
         return
 
+    lgpd = None if ev.has_file else privacy.request_kind(ev.body)
     if (client is None or client.status in signups.STATUSES) and not ev.has_file and signups.wants_erasure(ev.body):
         signups.erase_on_request(sv, s, ev, contact, client)
+    elif privacy.applies(client, lgpd):  # direitos do titular valem em qualquer fase, inclusive com o atendimento suspenso
+        privacy.handle(sv, s, ev, contact, client, lgpd)
     elif client is None or client.status == ClientStatus.ONBOARDING:
         onboarding.handle(sv, s, ev, contact)
     elif client.status == ClientStatus.AWAITING_SIGNATURE:

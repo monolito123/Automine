@@ -18,6 +18,10 @@ servidor parado), a eliminação fica para 7 dias depois do aviso: nada sai sem 
 Eliminar = o arquivo cifrado sai do armazenamento e o que foi lido dele (valores, resumo, nome do arquivo) sai do banco.
 Fica o registro com tipo, competência, tamanho e hash, para a auditoria mostrar o que existiu e quando saiu. As cópias
 de segurança cifradas saem no rodízio do backup (``BACKUP_KEEP_DAYS`` e ``BACKUP_REMOTE_KEEP_DAYS``).
+
+O histórico das conversas (aprovações, contestações e avisos pelo canal oficial, cláusula 4) prova as comissões como
+os documentos: o texto das mensagens sai junto com as provas de comissão, com o mesmo aviso, e fica o registro de cada
+mensagem (número, sentido, tipo e data). CPFs digitados na conversa já ficam guardados mascarados (``redact_cpf``).
 """
 from __future__ import annotations
 
@@ -26,7 +30,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select, update
 
 from ..calendar_br import is_business_day
 from ..models import (
@@ -35,15 +39,18 @@ from ..models import (
     Contract,
     Document,
     Invoice,
+    MessageLog,
     Opportunity,
     OpportunityStatus,
     OutboxMessage,
     Realization,
     audit,
+    run_once,
 )
 from ..timeutil import fmt_date, to_local
+from ..util import redact_cpf
 from .billing import OPEN
-from .common import notify_admin
+from .common import client_contacts, notify_admin
 from .context import Services
 
 log = logging.getLogger(__name__)
@@ -66,8 +73,10 @@ FRONT_KINDS: dict[str, tuple[str, ...]] = {
     "bancos": ("extrato_bancario",),
 }
 CONTRACT, COMMISSION, PRESENTED, OPERATIONAL = "contrato", "comissoes", "apresentadas", "operacionais"
+HISTORY = "historico"
 LABELS = {CONTRACT: "contrato assinado", COMMISSION: "provas de comissão (linha de base e medição)",
-          PRESENTED: "economias apresentadas (cláusula 6.3)", OPERATIONAL: "cópias operacionais"}
+          PRESENTED: "economias apresentadas (cláusula 6.3)", OPERATIONAL: "cópias operacionais",
+          HISTORY: "texto do histórico de mensagens"}
 
 
 @dataclass
@@ -76,10 +85,19 @@ class Batch:
     until: date | None  # quando sai; None = fica
     why: str = ""  # por que fica, quando não tem data
     docs: list[Document] = field(default_factory=list)
+    size: int | None = None  # histórico: mensagens com texto
 
     @property
     def label(self) -> str:
         return LABELS[self.code]
+
+    @property
+    def count(self) -> int:
+        return len(self.docs) if self.size is None else self.size
+
+    def amount(self) -> str:
+        n = self.count
+        return f"{n} mensage" + ("m" if n == 1 else "ns") if self.code == HISTORY else _count(n)
 
 
 def _add_months(d: date, months: int) -> date:
@@ -134,10 +152,11 @@ def plan(s, client: Client) -> list[Batch]:
     unpaid = [i.code for i in invoices if i.status in OPEN]
     contract_files = {p for c in s.scalars(select(Contract).where(Contract.client_id == client.id))
                       for p in (c.pdf_path, c.signed_pdf_path, c.countersigned_pdf_path) if p}
+    commission = Batch(COMMISSION, None, f"fatura em aberto: {', '.join(unpaid)}") if unpaid \
+        else Batch(COMMISSION, _add_months(last, 12 * LEGAL_YEARS))
     batches = {
         CONTRACT: Batch(CONTRACT, None, "registro da Automine"),
-        COMMISSION: Batch(COMMISSION, None, f"fatura em aberto: {', '.join(unpaid)}") if unpaid
-        else Batch(COMMISSION, _add_months(last, 12 * LEGAL_YEARS)),
+        COMMISSION: commission,
         PRESENTED: Batch(PRESENTED, claim_until(client)),
         OPERATIONAL: Batch(OPERATIONAL, cleanup_date(end)),
     }
@@ -153,11 +172,39 @@ def plan(s, client: Client) -> list[Batch]:
         else:
             code = OPERATIONAL
         batches[code].docs.append(doc)
-    return [b for b in batches.values() if b.docs]
+    out = [b for b in batches.values() if b.docs]
+    talk = s.scalar(select(func.count()).select_from(MessageLog).where(
+        MessageLog.wa_id.in_([c.wa_id for c in client_contacts(s, client)]), MessageLog.body.is_not(None))) or 0
+    if talk:  # o histórico prova aprovações e avisos: sai com as provas de comissão
+        out.append(Batch(HISTORY, commission.until, commission.why, size=talk))
+    return out
+
+
+def forget_history(s, client: Client) -> int:
+    """Apaga o texto das mensagens recebidas e enviadas; fica o registro de cada uma (número, sentido, tipo e data)."""
+    wa_ids = [c.wa_id for c in client_contacts(s, client)]
+    n = s.execute(update(MessageLog).where(MessageLog.wa_id.in_(wa_ids), MessageLog.body.is_not(None))
+                  .values(body=None)).rowcount or 0
+    s.execute(update(OutboxMessage).where(OutboxMessage.wa_id.in_(wa_ids), or_(
+        OutboxMessage.sent_at.is_not(None), OutboxMessage.failed_at.is_not(None))).values(text=None))
+    if n:
+        audit(s, "sistema", "historico_eliminado", client.id, quantidade=n)
+    return n
+
+
+def redact_stored(s) -> int:
+    """Uma vez: mascara os CPFs do histórico gravado antes de ``redact_cpf`` existir."""
+    rows = s.execute(select(MessageLog.id, MessageLog.body).where(MessageLog.body.is_not(None))).all()
+    changed = [(i, redact_cpf(body)) for i, body in rows if redact_cpf(body) != body]
+    for i, clean in changed:
+        s.execute(update(MessageLog).where(MessageLog.id == i).values(body=clean))
+    return len(changed)
 
 
 def eliminate(sv: Services, s, client: Client, batch: Batch) -> int:
     """Apaga o arquivo e o conteúdo lido; o registro fica (tipo, competência, tamanho, hash) para a auditoria."""
+    if batch.code == HISTORY:
+        return forget_history(s, client)
     queued = set(s.scalars(select(OutboxMessage.storage_path).where(
         OutboxMessage.sent_at.is_(None), OutboxMessage.failed_at.is_(None), OutboxMessage.storage_path.is_not(None))))
     note = f"Eliminado em {fmt_date(sv.now())} (cláusula 9.5): {batch.label}"
@@ -206,7 +253,7 @@ def plan_lines(s, client: Client, today: date) -> list[str]:
             when = "saem na próxima rotina diária"
         else:
             when = f"prazo vencido: saem {NOTICE_DAYS} dias depois do aviso à equipe"
-        lines.append(f"• {b.label}: {_count(len(b.docs))} — {when}")
+        lines.append(f"• {b.label}: {b.amount()} — {when}")
     gone = len(s.scalars(select(Document.id).where(Document.client_id == client.id, Document.status == DELETED)).all())
     if gone:
         lines.append(f"• já eliminados: {_count(gone)}")
@@ -217,6 +264,8 @@ def retention(sv: Services, s) -> int:
     """Rotina diária: avisa a equipe 7 dias antes de cada eliminação e apaga no prazo. Devolve quantos documentos saíram."""
     today = sv.today()
     removed = 0
+    if run_once(s, "historico_cpf", "v1"):
+        redact_stored(s)
     clients = s.scalars(select(Client).where(Client.status == ClientStatus.TERMINATED, Client.terminated_at.is_not(None))
                         .order_by(Client.id))
     for client in clients:
@@ -231,8 +280,8 @@ def retention(sv: Services, s) -> int:
             if announced is not None:
                 if today >= announced:
                     n = eliminate(sv, s, client, b)
-                    removed += n
-                    if n == len(b.docs):
+                    removed += n if b.code != HISTORY else 0
+                    if n == b.count:
                         notices.pop(b.code)  # documento que chegar depois nesse grupo ganha aviso novo
                 continue
             if (b.until - today).days > NOTICE_DAYS:
@@ -240,7 +289,7 @@ def retention(sv: Services, s) -> int:
             when = b.until if b.until >= today else today + timedelta(days=NOTICE_DAYS)
             notices[b.code] = when.isoformat()
             notify_admin(sv, s, "guarda_documentos",
-                         f"Em {fmt_date(when)} saem {_count(len(b.docs))} ({b.label}), conforme a cláusula 9.5 do contrato "
+                         f"Em {fmt_date(when)} saem {b.amount()} ({b.label}), conforme a cláusula 9.5 do contrato "
                          f"encerrado em {fmt_date(ended_on(client))}. Para baixar antes: /docs {client.cnpj}. Para "
                          f"segurar (cobrança, contestação, processo): /guardar {client.cnpj} <motivo>.", client=client)
         if notices != before:

@@ -21,7 +21,7 @@ from .. import offer_catalog
 from ..calendar_br import is_business_day
 from ..models import Client, ClientStatus, Notification, Offer, Opportunity, OpportunityStatus, audit, run_once
 from ..timeutil import fmt_date, fmt_datetime
-from . import billing, client_flow, compliance, contract_flow, retention, signups
+from . import billing, client_flow, compliance, contract_flow, privacy, retention, signups
 from .common import drop_alternatives, notify_admin, opp_value_text, say, tell_client
 from .context import Services
 
@@ -89,6 +89,7 @@ DAILY = (
     ("cobranca", billing.invoice_followups),
     ("ofertas", offers_check),
     ("guarda", retention.retention),
+    ("lgpd", privacy.reminders),
 )
 
 

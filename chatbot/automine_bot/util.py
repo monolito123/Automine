@@ -85,6 +85,21 @@ def mask_cpf(value: str | None) -> str:
     return f"***.{c[3:6]}.{c[6:9]}-**"
 
 
+_CPF_IN_TEXT = re.compile(r"(?<![\d./-])\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?![\d/-])")
+
+
+def redact_cpf(text: str | None) -> str | None:
+    """Mascara os CPFs válidos de um texto livre (o que fica guardado do histórico de mensagens)."""
+    if not text:
+        return text
+    return _CPF_IN_TEXT.sub(lambda m: mask_cpf(m.group(0)) if valid_cpf(m.group(0)) else m.group(0), text)
+
+
+def mask_email(value: str | None) -> str:
+    user, at, domain = (value or "").partition("@")
+    return f"{user[:2]}***@{domain}" if at and domain else "***"
+
+
 def valid_email(value: str | None) -> bool:
     return bool(value) and re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", value.strip()) is not None
 

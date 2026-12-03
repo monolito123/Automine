@@ -57,7 +57,7 @@ GOVBR_LEVEL = (
 MENU = (
     "*Menu* — responda com o número:\n"
     "*1* Enviar documentos\n*2* Minhas economias\n*3* Pendências do mês\n*4* Faturas\n*5* Contrato\n"
-    "*6* Falar com um especialista\n*7* Dúvidas"
+    "*6* Falar com um especialista\n*7* Dúvidas\n\n🔒 Seus dados (LGPD): responda *MEUS DADOS*"
 )
 
 SEND_DOCS = (
@@ -82,7 +82,8 @@ FAQ = {
           "Depois, todo mês até o 5º dia útil: faturamento e guias pagas, mais as contas e extratos que você já enviou "
           "antes. Responda *3* no menu para ver o que falta."),
     "4": ("Sim. Os arquivos ficam cifrados, separados por empresa, e só são usados para encontrar e medir economias. "
-          "Não usamos seus dados para treinar inteligência artificial. Você pode pedir a eliminação ao final do contrato."),
+          "Não usamos seus dados para treinar inteligência artificial. Para ver o que guardamos, responda *MEUS DADOS*; "
+          "a eliminação vale ao final do contrato, pelos prazos da cláusula 9.5."),
     "5": ("Eu aviso antes do prazo. Se faltar algo, você recebe uma notificação e tem 5 dias úteis para regularizar. "
           "Depois disso o atendimento fica suspenso até o envio — e volta na hora em que os documentos chegam."),
     "6": ("Depois dos primeiros 90 dias, qualquer parte pode encerrar com 30 dias de aviso por aqui. As comissões das "

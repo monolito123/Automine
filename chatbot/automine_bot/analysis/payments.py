@@ -10,16 +10,17 @@ adquirente desconta. Para cada maquininha há dois caminhos, e o cliente escolhe
 As economias dos dois caminhos levam ``evidence["exclusivo"]`` com o mesmo grupo: aprovar uma descarta a outra.
 
 Venda online (link de pagamento, loja virtual, checkout) é outro mercado: não vira maquininha, e as taxas-alvo são as
-de gateway (``taxa_alvo_online``). Por isso o extrato chega separado por canal (``acq["canal"]``), e a troca por
-maquininha só é sugerida para a parte presencial. Um resumo em PDF que mistura os dois canais (``acq["misto"]``) também
-fica sem a troca: não dá para saber quanto do volume é de maquininha. Boleto tem tarifa fixa por boleto pago, comparada
-com ``bancos.custo_boleto``.
+de gateway (``taxa_alvo_online``). Por isso o extrato chega separado por canal (``acq["canal"]``), e a troca só
+compara ofertas do mesmo canal: maquininha para a parte presencial, gateway online para a venda pela internet. Um resumo
+em PDF que mistura os dois canais (``acq["misto"]``) fica sem a troca: não dá para saber quanto é de cada um. Boleto
+tem tarifa fixa por boleto pago, comparada com ``bancos.custo_boleto``.
 """
 from __future__ import annotations
 
 from datetime import date
 from math import ceil
 
+from ..documents.tables import channel_name
 from ..references import Refs
 from ..timeutil import fmt_date
 from ..util import brl, normalize, pct
@@ -69,7 +70,9 @@ def _switch_finding(name: str, slug: str, acq: dict, ranked: list[offer_math.Com
                     group: str) -> Finding:
     best = ranked[0]
     offer = best.offer
-    same = normalize(offer.provider) == normalize(name)
+    online = offer.channel == "online"
+    brand = _brand(name)
+    same = normalize(offer.provider) == normalize(brand)
     rent = (acq.get("aluguel") or 0.0) > 0
     calc = list(best.lines)
     if offer.upfront:
@@ -82,9 +85,16 @@ def _switch_finding(name: str, slug: str, acq: dict, ranked: list[offer_math.Com
     if others:
         calc.append("Outras opções: " + "; ".join(f"{c.offer.label}: {brl(c.saving)}/mês" for c in others))
     if same:
-        title = f"Mudar de plano na {offer.provider}"
-        actions = [f"Mudar para o plano “{offer.plan}” no app da {offer.provider}" + (f" ({offer.url})" if offer.url else ""),
+        title = f"Mudar de plano na {offer.provider}" + (" (vendas online)" if online else "")
+        actions = [f"Mudar para o plano “{offer.plan}” " + ("na conta" if online else "no app") + f" da {offer.provider}"
+                   + (f" ({offer.url})" if offer.url else ""),
                    "Mandar o próximo extrato por aqui para medirmos a economia"]
+    elif online:
+        title = f"Trocar o gateway das vendas online ({brand}) pelo {offer.provider}"
+        actions = [f"Criar a conta no {offer.provider}" + (f" em {offer.url}" if offer.url else "")
+                   + " (se preferir, a equipe ajuda)",
+                   "Trocar os links de pagamento e o checkout da loja aos poucos, mantendo os dois até migrar tudo",
+                   "Mandar o primeiro extrato do novo gateway por aqui para medirmos a economia"]
     else:
         title = f"Trocar a maquininha {name} pela {offer.provider}"
         actions = [f"Pedir a maquininha da {offer.provider}" + (f" em {offer.url}" if offer.url else "")
@@ -95,7 +105,8 @@ def _switch_finding(name: str, slug: str, acq: dict, ranked: list[offer_math.Com
         front="pagamentos", kind="troca_maquininha", key=f"pagamentos:troca:{slug}", title=title,
         description=((f"Pela tabela pública da {offer.provider} ({offer.plan})" if offer.public else
                       f"Pela proposta que a Automine obteve da {offer.provider} ({offer.plan})")
-                     + f", as suas vendas custariam {brl(best.offer_cost)}/mês em vez de {brl(best.current_cost)}/mês. "
+                     + f", as suas vendas{' online' if online else ''} custariam {brl(best.offer_cost)}/mês em vez de "
+                     f"{brl(best.current_cost)}/mês. "
                      f"Recebimento: {offer.settlement}. "
                      + ("Você mesmo pode contratar, sem esperar negociação." if offer.public else
                         "A equipe passa o contato para você contratar.")),
@@ -106,7 +117,8 @@ def _switch_finding(name: str, slug: str, acq: dict, ranked: list[offer_math.Com
                   "adquirente": name, "custo_mensal": round(best.current_cost, 2),
                   "antecipacao_pct": round(anticipation_share(acq), 4),
                   "aluguel_mensal": round(offer_math.monthly_rent(acq), 2)},
-        evidence={"exclusivo": group, "caminho": "troca", "oferta": offer.id, "provedor": offer.provider,
+        evidence={"exclusivo": group, "caminho": "troca", "oferta": offer.id,
+                  "provedor": channel_name(offer.provider, offer.channel),  # nome da parte do extrato que mede a troca
                   "oferta_conferida_em": offer.verified_at.isoformat(), "prazo_cliente": days,
                   "alternativas": [{"oferta": c.offer.id, "economia": round(c.saving, 2)} for c in ranked[1:4]]},
     )
@@ -176,12 +188,14 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
         group = f"maquininha:{slug}"
         negotiate = {"exclusivo": group, "caminho": "negociacao"}
 
-        # 0) Trocar sozinho pela oferta pública de maquininha mais barata para o volume do cliente (só venda presencial)
+        # 0) Trocar sozinho pela oferta pública mais barata para o volume do cliente, no mesmo canal: maquininha com
+        #    maquininha, venda online com gateway online. Resumo que mistura os dois canais não entra.
         switch = None
         other_share = refs("pagamentos.outras_bandeiras") / 100
-        if offers and not online and not acq.get("misto"):
+        pool = [o for o in offers if o.channel == ("online" if online else "presencial")]
+        if pool and not acq.get("misto"):
             days, how = offer_math.settlement_days(acq, payments.get("prazo_recebimento"))
-            ranked = offer_math.rank(acq, offers, other_share, days)
+            ranked = offer_math.rank(acq, pool, other_share, days)
             if ranked and ranked[0].saving >= max(refs("pagamentos.troca_minima"), 0.03 * ranked[0].current_cost):
                 switch = ranked[0]
                 out.append(_switch_finding(name, slug, acq, ranked, days, how, group))

@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 
 from .. import offer_catalog, price_index
 from ..analysis.engine import build_profile
-from ..analysis.offers import (CARD_BUCKETS, LABELS, bucket_rates, compare, monthly_rent, months_of, settlement_days,
+from ..analysis.offers import (LABELS, REQUIRED, bucket_rates, compare, monthly_rent, months_of, settlement_days,
                                settlement_label)
 from ..analysis.payments import BUCKETS, compare_rates, effective_rates
 from ..calendar_br import add_business_days
@@ -25,7 +25,7 @@ from ..references import Refs, set_reference
 from ..timeutil import competence_label, competence_of, fmt_date, fmt_datetime, previous_competence
 from ..transport import queue_document
 from ..util import brl, fmt_cnpj, mask_cpf, normalize, only_digits, parse_number, pct
-from . import billing, client_flow, compliance, contract_flow, retention, signups, texts
+from . import billing, client_flow, compliance, contract_flow, privacy, retention, signups, texts
 from .common import (client_contacts, client_label, drop_alternatives, find_clients, find_opportunity, get_or_create_contact,
                      net_of, opp_block, opp_detail, opp_status_label, opp_value_text, plan_text, say, tell_client, totals)
 from .context import Inbound, Services
@@ -51,6 +51,7 @@ _<cliente> = CNPJ, #id ou telefone · OP-n = código da economia_
 /dispensar <cliente> <documento> · /exigir <cliente> <documento>
 /encerrar <cliente> <motivo>
 /guardar <cliente> [motivo | fim] — documentos depois do encerramento (cláusula 9.5) e dados de cadastro parado
+/lgpd [cliente] · /lgpd <cliente> ok [nº] [nota] — pedidos de titulares (prazo de 15 dias)
 /anexar <cliente> [tipo] [AAAA-MM] — na legenda de um arquivo
 
 *Economias*
@@ -281,6 +282,11 @@ def team_todo(sv: Services, s) -> list[str]:
         todo.append(f"• {failed} mensagem(ns) não entregue(s) nas últimas 24h")
     if stale:
         todo.append(f"• {stale} oferta(s) de maquininha com tabela vencida, fora das comparações (/ofertas)")
+    lgpd = privacy.open_requests(s)
+    if lgpd:
+        late = sum(1 for _, r in lgpd if date.fromisoformat(r["prazo"]) < sv.today())
+        todo.append(f"• {len(lgpd)} pedido(s) de titular (LGPD) em aberto" + (f", {late} vencido(s)" if late else "")
+                    + " (/lgpd)")
     return todo
 
 
@@ -723,6 +729,33 @@ def cmd_guard(ctx: Ctx, rest: str) -> str:
 
 # --------------------------------------------------------------------------- economias
 
+def cmd_lgpd(ctx: Ctx, rest: str) -> str:
+    """Pedidos de titulares (LGPD, arts. 18 e 19): lista com prazo e registro da resposta dada pela conversa."""
+    today = ctx.sv.today()
+    if not rest.strip():
+        items = privacy.open_requests(ctx.s)
+        if not items:
+            return "Nenhum pedido de titular (LGPD) em aberto. ✅"
+        return "\n".join([f"*Pedidos LGPD em aberto* ({len(items)})"] + [privacy.request_line(c, r, today) for c, r in items]
+                         + ["", "Responda pela conversa e registre: /lgpd <cliente> ok [nº] [nota]."])
+    c, arg = _client_and_rest(ctx, rest)
+    word, _, tail = arg.partition(" ")
+    if normalize(word) not in ("ok", "respondido", "respondida"):
+        if arg:
+            raise AdminError("Use /lgpd <cliente> para ver ou /lgpd <cliente> ok [nº] [nota] para registrar a resposta.")
+        items = privacy.requests_of(c)
+        if not items:
+            return f"{c.display_name}: nenhum pedido de titular registrado."
+        return "\n".join(privacy.request_line(c, r, today) for r in items)
+    number, _, note = tail.strip().partition(" ")
+    if not number.isdigit():
+        number, note = "", tail.strip()
+    done = privacy.close(ctx.s, c, ctx.actor, int(number) if number else None, note, today)
+    if not done:
+        raise AdminError(f"{c.display_name}: nenhum pedido em aberto" + (f" com o nº {number}." if number else "."))
+    return "Resposta registrada: " + ", ".join(f"nº {r['n']} ({privacy.SHORT[r['tipo']]})" for r in done) + "."
+
+
 def cmd_ops(ctx: Ctx, rest: str) -> str:
     s = ctx.s
     args = rest.split()
@@ -964,10 +997,11 @@ def _offer_catalog_text(ctx: Ctx) -> str:
     if not rows:
         return "Nenhuma oferta cadastrada."
     max_age = offer_catalog.max_age_days(s)
-    lines = ["*Ofertas de maquininha* (comparadas com o extrato de cada cliente)"]
+    lines = ["*Ofertas de maquininha e de gateway online* (comparadas com o extrato de cada cliente, no mesmo canal)"]
     for r in rows:
         state = "desligada" if not r.active else ("⚠️ conferir a tabela" if offer_catalog.is_stale(r, today, max_age) else "ativa")
-        lines.append(f"• {r.id} — {r.provider} ({r.plan}) · recebe {settlement_label(r.settlement_days)} · conferida em "
+        online = " · venda online" if (r.spec or {}).get("canal") == "online" else ""
+        lines.append(f"• {r.id} — {r.provider} ({r.plan}){online} · recebe {settlement_label(r.settlement_days)} · conferida em "
                      f"{fmt_date(r.verified_at)} · {state}" + (" · da equipe" if r.source == "equipe" else ""))
     lines.append(f"\nCada tabela vale {max_age} dias depois de conferida. /oferta <id> ok confirma · /oferta <id> off desliga · "
                  "/ofertas <cliente> compara.")
@@ -981,20 +1015,21 @@ def _client_offers_text(ctx: Ctx, client: Client) -> str:
     if not acquirers:
         return f"{client.display_name} ainda não mandou extrato de maquininha."
     share = Refs(s)("pagamentos.outras_bandeiras") / 100
-    lines = [f"*Maquininhas — {client.display_name}*"]
+    lines = [f"*Maquininhas e gateways — {client.display_name}*"]
     for name, acq in acquirers.items():
-        if acq.get("canal") == "online":
-            lines.append(f"\n*{name}*: venda online (link de pagamento, loja virtual): as ofertas são de maquininha. "
-                         "A economia aqui vem da negociação com o gateway (/proposta na economia de taxas)")
-            continue
         if acq.get("misto"):
             lines.append(f"\n*{name}*: o resumo mistura maquininha e venda online, sem separar. Peça o extrato em planilha "
                          "(Excel ou CSV) para comparar com as ofertas")
             continue
+        online = acq.get("canal") == "online"
         days, how = settlement_days(acq, profile["payments"].get("prazo_recebimento"))
-        comps = sorted((c for c in (compare(acq, o, share) for o in profile["offers"]) if c), key=lambda c: -c.saving)
+        pool = [o for o in profile["offers"] if o.channel == ("online" if online else "presencial")]
+        comps = sorted((c for c in (compare(acq, o, share) for o in pool) if c), key=lambda c: -c.saving)
         if not comps:
-            lines.append(f"\n*{name}*: nenhuma oferta comparável (sem venda em cartão ou ofertas vencidas)")
+            lines.append(f"\n*{name}*: " + ("venda online sem oferta de gateway comparável (sem venda em cartão, com "
+                                              "débito ou ofertas vencidas): a economia vem da negociação (/proposta)"
+                                              if online else "nenhuma oferta comparável (sem venda em cartão ou ofertas "
+                                              "vencidas)"))
             continue
         lines.append(f"\n*{name}*: {brl(comps[0].card_volume)}/mês em cartão · custo hoje {brl(comps[0].current_cost)}/mês · "
                      f"recebe {settlement_label(days)} ({how})")
@@ -1036,8 +1071,8 @@ def cmd_offers(ctx: Ctx, rest: str) -> str:
 def cmd_offer(ctx: Ctx, rest: str) -> str:
     s, sv = ctx.s, ctx.sv
     args = rest.split()
-    usage = ("Use /oferta <id> [ok|on|off] ou /oferta nova <id> <prazo 0|1|30> debito=… vista=… 2a6=… 7a12=… [pix=…] "
-             "[aluguel=…] <provedor>, <plano>")
+    usage = ("Use /oferta <id> [ok|on|off] ou /oferta nova <id> <prazo 0|1|30> [online] debito=… vista=… 2a6=… 7a12=… "
+             "[pix=…] [aluguel=…] <provedor>, <plano> (online: débito opcional)")
     if not args:
         raise AdminError(usage)
     if normalize(args[0]) == "nova":
@@ -1046,15 +1081,16 @@ def cmd_offer(ctx: Ctx, rest: str) -> str:
         offer_id = args[1].lower()
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,38}", offer_id):
             raise AdminError("Identificador com letras minúsculas, números e hífen, ex.: stone-parceria.")
-        rates, extra, name = _parse_rates(args[3:])
-        missing = [LABELS[b] for b in CARD_BUCKETS if b not in rates]
+        channel = "online" if normalize(args[3]) == "online" else "presencial"
+        rates, extra, name = _parse_rates(args[4:] if channel == "online" else args[3:])
+        missing = [LABELS[b] for b in REQUIRED[channel] if b not in rates]
         if missing:
             raise AdminError("Faltam as taxas de: " + ", ".join(missing) + ".")
         if not name:
             raise AdminError("Termine com o nome: <provedor>, <plano>.")
         try:
             row = offer_catalog.team_offer(s, offer_id, name, int(args[2]), rates, extra.get("aluguel", 0.0), sv.today(),
-                                           ctx.actor)
+                                           ctx.actor, channel)
         except ValueError as exc:
             raise AdminError(str(exc)) from None
         audit(s, ctx.actor, "oferta_registrada", None, "offer", row.id, taxas=rates, prazo=row.settlement_days)
@@ -1075,14 +1111,16 @@ def cmd_offer(ctx: Ctx, rest: str) -> str:
     if action:
         raise AdminError(usage)
     spec = offer_catalog.to_spec(row)
-    lines = [f"*{row.id}* — {spec.label}", f"Recebimento: {spec.settlement}",
+    lines = [f"*{row.id}* — {spec.label}" + (" · venda online" if spec.channel == "online" else ""),
+             f"Recebimento: {spec.settlement}",
              f"Conferida em {fmt_date(row.verified_at)} · {'ativa' if row.active else 'desligada'} · origem: {row.source}"]
     if spec.upfront or spec.monthly_fee:
         lines.append(f"Custos: maquininha {brl(spec.upfront) if spec.upfront else '-'} · mensalidade {brl(spec.monthly_fee)}")
     for i, tier in enumerate(spec.tiers):
         r = bucket_rates(tier.get("taxas"))
-        lines.append(f"{spec.tier_name(i)}: débito {pct(r['debito'])} · à vista {pct(r['credito_vista'])} · 2 a 6x "
-                     f"{pct(r['credito_2a6'])} · 7 a 12x {pct(r['credito_7a12'])}" + (f" · PIX {pct(r['pix'])}" if "pix" in r else ""))
+        lines.append(f"{spec.tier_name(i)}: " + " · ".join(f"{name} {pct(r[b])}" for b, name in (
+            ("debito", "débito"), ("credito_vista", "à vista"), ("credito_2a6", "2 a 6x"), ("credito_7a12", "7 a 12x"),
+            ("pix", "PIX")) if b in r))
     if spec.notes:
         lines.append(spec.notes)
     if spec.url:
@@ -1300,7 +1338,8 @@ COMMANDS = {
     "anexar": cmd_attach, "contrato": cmd_contract, "ativar": cmd_activate, "recusar": cmd_reject, "vincular": cmd_link,
     "msg": cmd_msg, "pausar": cmd_pause, "retomar": cmd_resume, "bloquear": cmd_lock, "suspender": cmd_lock,
     "desbloquear": cmd_unlock, "liberar": cmd_unlock, "dispensar": cmd_waive, "exigir": cmd_require,
-    "encerrar": cmd_terminate, "guardar": cmd_guard, "ops": cmd_ops, "economias": cmd_ops, "reanalisar": cmd_reanalyze,
+    "encerrar": cmd_terminate, "guardar": cmd_guard, "lgpd": cmd_lgpd, "ops": cmd_ops, "economias": cmd_ops,
+    "reanalisar": cmd_reanalyze,
     "validar": cmd_validate, "proposta": cmd_proposal, "taxas": cmd_rates, "descartar": cmd_discard,
     "ofertas": cmd_offers, "oferta": cmd_offer,
     "aprovar": cmd_approve, "implementado": cmd_implemented, "implementada": cmd_implemented,

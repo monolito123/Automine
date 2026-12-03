@@ -224,11 +224,17 @@ def erase_on_request(sv: Services, s, ev: Inbound, contact: Contact, client: Cli
         return
     why = kept_because(s, client)
     if why:
-        notify_admin(sv, s, "pedido_eliminacao", f"{contact.name or contact.profile_name or 'O titular'} ({contact.wa_id}) "
-                     f"pediu para apagar os dados do cadastro (LGPD, art. 18, VI), que ficaram: {why}. Responda por aqui "
-                     "em até 15 dias.", client=client, urgent=True)
-        say(s, ev.wa_id, "Recebi o pedido e passei para a equipe, que confere o que pode ser apagado e responde por aqui em "
-                         "até 15 dias. 🔒")
+        from .privacy import ERASURE, register  # aqui dentro: privacy usa este módulo
+
+        req, new = register(sv, s, client, contact, ERASURE, ev.body or "")
+        due = fmt_date(date.fromisoformat(req["prazo"]))
+        if new:
+            notify_admin(sv, s, "pedido_eliminacao", f"{contact.name or contact.profile_name or 'O titular'} "
+                         f"({contact.wa_id}) pediu para apagar os dados do cadastro (LGPD, art. 18, VI), que ficaram: {why}. "
+                         f"Responda por aqui até {due} e registre: /lgpd {client.cnpj} ok [nota].", client=client,
+                         urgent=True)
+        say(s, ev.wa_id, f"Recebi o pedido e passei para a equipe, que confere o que pode ser apagado e responde por aqui até "
+                         f"{due}. 🔒")
         return
     if eliminate(sv, s, client, reason="pedido", keep_message=ev.id):
         say(s, ev.wa_id, "Pronto: apaguei os dados do cadastro (nome, CPF, e-mail e o contrato não assinado) e as mensagens "

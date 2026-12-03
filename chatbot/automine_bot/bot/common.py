@@ -8,11 +8,12 @@ from sqlalchemy import func, or_, select
 
 from ..analysis.commission import PLANS, commission_on, rate_label
 from ..analysis.findings import FRONTS
-from ..models import Client, Contact, Notification, Opportunity, OpportunityStatus
+from ..models import Client, Contact, Notification, Opportunity, OpportunityStatus, audit
 from ..transport import queue_document, queue_text
 from ..util import brl, clean_cnpj, fmt_cnpj, fmt_phone, normalize, only_digits
 from .context import Services
 
+CONFIDENCE = {"alta": "alta", "media": "média", "baixa": "baixa"}
 CODE_RE = re.compile(r"\b(OP|FAT|AM)[-\s]?(\d{4}[-\s]?)?(\d{1,6})\b", re.I)
 YES = {"1", "sim", "s", "isso", "correto", "certo", "confirmo", "ok", "pode", "isso mesmo", "esta certo", "está certo", "yes"}
 NO = {"2", "nao", "não", "n", "errado", "incorreto", "corrigir"}
@@ -129,7 +130,8 @@ def opp_block(opp: Opportunity, index: int | None = None) -> str:
     head = f"*{index}. {opp.title}*" if index else f"*{opp.title}*"
     front = FRONTS.get(opp.front, opp.front)
     tag = "🔎 estimativa preliminar, em validação pela equipe" if opp.status == OpportunityStatus.IN_VALIDATION else \
-        ("✅ valor validado" if opp.status == OpportunityStatus.VALIDATED else f"confiança {opp.confidence}")
+        ("✅ valor validado" if opp.status == OpportunityStatus.VALIDATED else
+         f"confiança {CONFIDENCE.get(opp.confidence, opp.confidence)}")
     return f"{head} ({opp.code})\n{front} · {opp_value_text(opp)}\n_{tag}_"
 
 
@@ -150,7 +152,78 @@ def opp_detail(opp: Opportunity, client: Client) -> str:
 
 
 def totals(opps: list[Opportunity]) -> tuple[float, float]:
-    return sum(o.best_monthly for o in opps), sum(o.best_one_off for o in opps)
+    """Soma das economias. Caminhos alternativos (ex.: trocar ou negociar a maquininha) contam só o maior."""
+    monthly = one_off = 0.0
+    paths: dict[str, dict[str, list[float]]] = {}  # grupo (por cliente) -> caminho -> [mensal, pontual]
+    for o in opps:
+        ev = o.evidence or {}
+        if not ev.get("exclusivo"):
+            monthly += o.best_monthly
+            one_off += o.best_one_off
+            continue
+        slot = paths.setdefault(f"{o.client_id}:{ev['exclusivo']}", {}).setdefault(ev.get("caminho") or o.code, [0.0, 0.0])
+        slot[0] += o.best_monthly
+        slot[1] += o.best_one_off
+    for group in paths.values():
+        best = max(group.values(), key=lambda v: (v[0], v[1]))
+        monthly += best[0]
+        one_off += best[1]
+    return monthly, one_off
+
+
+def has_alternatives(opps: list[Opportunity]) -> bool:
+    groups: dict[tuple, set] = {}
+    for o in opps:
+        ev = o.evidence or {}
+        if ev.get("exclusivo"):
+            groups.setdefault((o.client_id, ev["exclusivo"]), set()).add(ev.get("caminho"))
+    return any(len(p) > 1 for p in groups.values())
+
+
+ALTERNATIVES_NOTE = ("_Na maquininha são dois caminhos e você escolhe um: trocar por uma oferta melhor ou negociar com a "
+                     "atual. Ao aprovar um, o outro sai da lista. O total acima conta só o maior._")
+
+
+def best_paths(opps: list[Opportunity]) -> list[Opportunity]:
+    """Para “APROVO TODAS”: em cada grupo de alternativas, só o caminho de maior economia."""
+    def group(o: Opportunity) -> tuple | None:
+        ev = o.evidence or {}
+        return (o.client_id, ev["exclusivo"]) if ev.get("exclusivo") else None
+
+    def path(o: Opportunity) -> str:
+        return (o.evidence or {}).get("caminho") or o.code
+
+    by_path: dict[tuple, float] = {}
+    for o in opps:
+        if group(o):
+            key = (group(o), path(o))
+            by_path[key] = by_path.get(key, 0.0) + o.best_monthly + o.best_one_off / 12
+    chosen: dict[tuple, str] = {}
+    for (g, p), _value in sorted(by_path.items(), key=lambda kv: -kv[1]):
+        chosen.setdefault(g, p)
+    return [o for o in opps if group(o) is None or chosen[group(o)] == path(o)]
+
+
+def drop_alternatives(s, client: Client, chosen: Opportunity, actor: str) -> list[Opportunity]:
+    """Aprovado um caminho, descarta as economias do caminho alternativo ainda em aberto."""
+    ev = chosen.evidence or {}
+    group, path = ev.get("exclusivo"), ev.get("caminho")
+    if not group:
+        return []
+    dropped = []
+    rows = s.scalars(select(Opportunity).where(Opportunity.client_id == client.id, Opportunity.id != chosen.id,
+                                               Opportunity.status.in_((OpportunityStatus.ESTIMATED,
+                                                                       OpportunityStatus.IN_VALIDATION,
+                                                                       OpportunityStatus.VALIDATED))))
+    for o in rows:
+        oev = o.evidence or {}
+        if oev.get("exclusivo") != group or oev.get("caminho") == path:
+            continue
+        o.status = OpportunityStatus.DISCARDED
+        o.validation_note = f"caminho alternativo a {chosen.code}, que foi aprovada"
+        audit(s, actor, "oportunidade_descartada", client.id, "opportunity", o.code, motivo=o.validation_note)
+        dropped.append(o)
+    return dropped
 
 
 def find_opportunity(s, client: Client | None, code_text: str) -> Opportunity | None:

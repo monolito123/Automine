@@ -3,6 +3,8 @@
 .env.antes-da-restauracao-*
 data/
 data.antes-da-restauracao-*/
+# exceção: tabelas que fazem parte do código (ofertas públicas de maquininhas)
+!automine_bot/data/
 backups/
 session/
 gateway/session/

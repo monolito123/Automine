@@ -22,6 +22,11 @@ DEFAULTS: dict[tuple[str, str], tuple[float, str, str, str]] = {
     ("taxa_alvo", "aluguel_pos"): (0.0, "R$/mês", "Aluguel por maquininha", "máquinas próprias ou isenção negociada"),
     ("pagamentos", "desvio_pix"): (15.0, "%", "Parcela das vendas em cartão que costuma migrar para PIX com incentivo", "estimativa conservadora"),
     ("pagamentos", "margem_minima"): (0.15, "p.p.", "Diferença mínima de taxa para apontar renegociação", "regra interna"),
+    ("pagamentos", "troca_minima"): (30.0, "R$/mês", "Economia mínima para sugerir trocar de maquininha", "regra interna"),
+    ("pagamentos", "outras_bandeiras"): (10.0, "%", "Parcela das vendas com Elo, Amex e Hipercard (taxas maiores)",
+                                         "estimativa de mercado — ajustar com os extratos"),
+    ("pagamentos", "validade_ofertas"): (120.0, "dias", "Depois disso, a tabela de uma oferta precisa ser conferida de novo",
+                                         "regra interna"),
     # Tributário
     ("tributario", "fator_r_custo"): (38.5, "%", "Custo do pró-labore adicional (INSS 11% + IRPF 27,5%)", "conservador: maior faixa do IRPF"),
     ("tributario", "iss_presumido"): (5.0, "%", "ISS na comparação com o Lucro Presumido", "teto legal — ajustar ao município"),

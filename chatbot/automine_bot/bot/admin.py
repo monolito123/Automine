@@ -12,19 +12,21 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 
+from .. import offer_catalog
 from ..analysis.engine import build_profile
+from ..analysis.offers import CARD_BUCKETS, LABELS, bucket_rates, compare, settlement_days, settlement_label
 from ..analysis.payments import BUCKETS, compare_rates, effective_rates
 from ..calendar_br import add_business_days
 from ..documents.kinds import KINDS, REQUIREMENTS
-from ..models import (Client, ClientStatus, Contact, Contract, Document, Invoice, LLMUsage, Obligation, Opportunity,
+from ..models import (Client, ClientStatus, Contact, Contract, Document, Invoice, LLMUsage, Obligation, Offer, Opportunity,
                       OpportunityStatus, OutboxMessage, Realization, Reference, audit)
-from ..references import set_reference
+from ..references import Refs, set_reference
 from ..timeutil import competence_label, competence_of, fmt_date, fmt_datetime, previous_competence
 from ..transport import queue_document
 from ..util import brl, fmt_cnpj, mask_cpf, normalize, only_digits, parse_number, pct
 from . import billing, client_flow, compliance, contract_flow, texts
-from .common import (client_contacts, client_label, find_clients, find_opportunity, get_or_create_contact, net_of,
-                     opp_block, opp_detail, opp_status_label, opp_value_text, plan_text, say, tell_client, totals)
+from .common import (client_contacts, client_label, drop_alternatives, find_clients, find_opportunity, get_or_create_contact,
+                     net_of, opp_block, opp_detail, opp_status_label, opp_value_text, plan_text, say, tell_client, totals)
 from .context import Inbound, Services
 
 COMP_RE = re.compile(r"^(\d{4})-(\d{2})$")
@@ -55,6 +57,10 @@ _<cliente> = CNPJ, #id ou telefone · OP-n = código da economia_
 /validar OP-n [mensal] [pontual] [nota]
 /proposta OP-n debito=0,99 vista=2,49 2a6=2,99 7a12=3,49 [aluguel=0] [antecipacao=1,49] [nota]
 /taxas <cliente> <adquirente> debito=1,2 vista=2,9 …
+/ofertas [cliente] — maquininhas: catálogo ou comparação do cliente
+/ofertas <cliente> prazo 0|1|30|auto — em quantos dias ele recebe hoje
+/oferta <id> [ok|on|off] — ver, confirmar a tabela, ligar ou desligar
+/oferta nova <id> <prazo> debito=… vista=… 2a6=… 7a12=… [pix=…] <provedor>, <plano>
 /descartar OP-n [motivo] · /aprovar OP-n
 /implementado OP-n [AAAA-MM início da captura]
 /realizado OP-n <valor> [AAAA-MM] [nota]
@@ -256,6 +262,7 @@ def team_todo(sv: Services, s) -> list[str]:
     contested = count(select(func.count()).select_from(Invoice).where(Invoice.status == "contestada"))
     failed = count(select(func.count()).select_from(OutboxMessage).where(
         OutboxMessage.failed_at >= sv.now() - timedelta(days=1)))
+    stale = len(offer_catalog.stale_offers(s, sv.today()))
     todo = []
     if signed:
         todo.append(f"• {signed} contrato(s) assinado(s) para conferir (/clientes assinatura)")
@@ -269,6 +276,8 @@ def team_todo(sv: Services, s) -> list[str]:
         todo.append(f"• {contested} fatura(s) contestada(s) em conciliação")
     if failed:
         todo.append(f"• {failed} mensagem(ns) não entregue(s) nas últimas 24h")
+    if stale:
+        todo.append(f"• {stale} oferta(s) de maquininha com tabela vencida, fora das comparações (/ofertas)")
     return todo
 
 
@@ -830,6 +839,130 @@ def cmd_rates(ctx: Ctx, rest: str) -> str:
         f" A análise encontrou {len(found)} economia(s) nova(s)/atualizada(s)." if found else " Sem mudança na análise.")
 
 
+def _offer_catalog_text(ctx: Ctx) -> str:
+    s, today = ctx.s, ctx.sv.today()
+    rows = list(s.scalars(select(Offer).order_by(Offer.provider, Offer.id)))
+    if not rows:
+        return "Nenhuma oferta cadastrada."
+    max_age = offer_catalog.max_age_days(s)
+    lines = ["*Ofertas de maquininha* (comparadas com o extrato de cada cliente)"]
+    for r in rows:
+        state = "desligada" if not r.active else ("⚠️ conferir a tabela" if offer_catalog.is_stale(r, today, max_age) else "ativa")
+        lines.append(f"• {r.id} — {r.provider} ({r.plan}) · recebe {settlement_label(r.settlement_days)} · conferida em "
+                     f"{fmt_date(r.verified_at)} · {state}" + (" · da equipe" if r.source == "equipe" else ""))
+    lines.append(f"\nCada tabela vale {max_age} dias depois de conferida. /oferta <id> ok confirma · /oferta <id> off desliga · "
+                 "/ofertas <cliente> compara.")
+    return "\n".join(lines)
+
+
+def _client_offers_text(ctx: Ctx, client: Client) -> str:
+    s = ctx.s
+    profile = build_profile(s, client, ctx.sv.today())
+    acquirers = profile["payments"]["acquirers"]
+    if not acquirers:
+        return f"{client.display_name} ainda não mandou extrato de maquininha."
+    share = Refs(s)("pagamentos.outras_bandeiras") / 100
+    lines = [f"*Maquininhas — {client.display_name}*"]
+    for name, acq in acquirers.items():
+        days, how = settlement_days(acq, profile["payments"].get("prazo_recebimento"))
+        comps = sorted((c for c in (compare(acq, o, share) for o in profile["offers"]) if c), key=lambda c: -c.saving)
+        if not comps:
+            lines.append(f"\n*{name}*: nenhuma oferta comparável (sem venda em cartão ou ofertas vencidas)")
+            continue
+        lines.append(f"\n*{name}*: {brl(comps[0].card_volume)}/mês em cartão · custo hoje {brl(comps[0].current_cost)}/mês · "
+                     f"recebe {settlement_label(days)} ({how})")
+        for i, c in enumerate(comps[:6], start=1):
+            slower = " · ⚠️ paga mais devagar que hoje" if c.offer.settlement_days > days else ""
+            value = f"economia {brl(c.saving)}/mês" if c.saving >= 0 else f"custaria {brl(-c.saving)}/mês a mais"
+            lines.append(f"{i}. {c.offer.label}: {brl(c.offer_cost)}/mês → {value}{slower}")
+    lines.append("\nAo cliente só vão ofertas que pagam tão rápido quanto hoje. Ajuste: /ofertas <cliente> prazo 0|1|30|auto")
+    return "\n".join(lines)
+
+
+def cmd_offers(ctx: Ctx, rest: str) -> str:
+    args = rest.split()
+    if not args:
+        return _offer_catalog_text(ctx)
+    client = _client(ctx, args[0])
+    if len(args) == 1:
+        return _client_offers_text(ctx, client)
+    if normalize(args[1]) != "prazo":
+        raise AdminError("Use /ofertas <cliente> ou /ofertas <cliente> prazo 0|1|30|auto.")
+    value = normalize(args[2]) if len(args) > 2 else ""
+    prof = dict(client.profile or {})
+    if value in ("auto", "automatico"):
+        prof.pop("prazo_recebimento", None)
+        label = "deduzido do extrato"
+    elif value in ("0", "1", "30"):
+        prof["prazo_recebimento"] = int(value)
+        label = settlement_label(int(value))
+    else:
+        raise AdminError("Use /ofertas <cliente> prazo 0|1|30|auto (dias em que o cliente recebe as vendas hoje).")
+    client.profile = prof
+    audit(ctx.s, ctx.actor, "prazo_recebimento", client.id, prazo=prof.get("prazo_recebimento"))
+    found = client_flow.analyze_and_report(ctx.sv, ctx.s, client) if client.status in (ClientStatus.ACTIVE,
+                                                                                        ClientStatus.LOCKED) else []
+    return (f"Prazo de recebimento de {client.display_name}: {label}."
+            + (f" A análise mudou ({len(found)} economia(s)); cliente avisado." if found else " Sem mudança na análise."))
+
+
+def cmd_offer(ctx: Ctx, rest: str) -> str:
+    s, sv = ctx.s, ctx.sv
+    args = rest.split()
+    usage = ("Use /oferta <id> [ok|on|off] ou /oferta nova <id> <prazo 0|1|30> debito=… vista=… 2a6=… 7a12=… [pix=…] "
+             "[aluguel=…] <provedor>, <plano>")
+    if not args:
+        raise AdminError(usage)
+    if normalize(args[0]) == "nova":
+        if len(args) < 4 or not args[2].isdigit():
+            raise AdminError(usage)
+        offer_id = args[1].lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,38}", offer_id):
+            raise AdminError("Identificador com letras minúsculas, números e hífen, ex.: stone-parceria.")
+        rates, extra, name = _parse_rates(args[3:])
+        missing = [LABELS[b] for b in CARD_BUCKETS if b not in rates]
+        if missing:
+            raise AdminError("Faltam as taxas de: " + ", ".join(missing) + ".")
+        if not name:
+            raise AdminError("Termine com o nome: <provedor>, <plano>.")
+        try:
+            row = offer_catalog.team_offer(s, offer_id, name, int(args[2]), rates, extra.get("aluguel", 0.0), sv.today(),
+                                           ctx.actor)
+        except ValueError as exc:
+            raise AdminError(str(exc)) from None
+        audit(s, ctx.actor, "oferta_registrada", None, "offer", row.id, taxas=rates, prazo=row.settlement_days)
+        return (f"Oferta {row.id} registrada: {row.provider} ({row.plan}), recebe {settlement_label(row.settlement_days)}. "
+                "Vale nas próximas análises; para refazer a de um cliente agora: /reanalisar <cliente>.")
+    row = s.get(Offer, args[0].lower())
+    if row is None:
+        raise AdminError(f"Oferta {args[0]} não encontrada. Envie /ofertas para ver a lista.")
+    action = normalize(args[1]) if len(args) > 1 else ""
+    if action in ("ok", "conferida", "confirmo"):
+        row.verified_at, row.updated_by = sv.today(), ctx.actor
+        audit(s, ctx.actor, "oferta_conferida", None, "offer", row.id)
+        return f"{row.id}: tabela conferida hoje; vale por {offer_catalog.max_age_days(s)} dias."
+    if action in ("on", "off", "ligar", "desligar"):
+        row.active, row.updated_by = action in ("on", "ligar"), ctx.actor
+        audit(s, ctx.actor, "oferta_ligada" if row.active else "oferta_desligada", None, "offer", row.id)
+        return f"{row.id} {'ligada' if row.active else 'desligada'}. Vale nas próximas análises."
+    if action:
+        raise AdminError(usage)
+    spec = offer_catalog.to_spec(row)
+    lines = [f"*{row.id}* — {spec.label}", f"Recebimento: {spec.settlement}",
+             f"Conferida em {fmt_date(row.verified_at)} · {'ativa' if row.active else 'desligada'} · origem: {row.source}"]
+    if spec.upfront or spec.monthly_fee:
+        lines.append(f"Custos: maquininha {brl(spec.upfront) if spec.upfront else '-'} · mensalidade {brl(spec.monthly_fee)}")
+    for i, tier in enumerate(spec.tiers):
+        r = bucket_rates(tier.get("taxas"))
+        lines.append(f"{spec.tier_name(i)}: débito {pct(r['debito'])} · à vista {pct(r['credito_vista'])} · 2 a 6x "
+                     f"{pct(r['credito_2a6'])} · 7 a 12x {pct(r['credito_7a12'])}" + (f" · PIX {pct(r['pix'])}" if "pix" in r else ""))
+    if spec.notes:
+        lines.append(spec.notes)
+    if spec.url:
+        lines.append(spec.url)
+    return "\n".join(lines)
+
+
 def cmd_discard(ctx: Ctx, rest: str) -> str:
     opp, args = _opp(ctx, rest)
     if opp.status in (OpportunityStatus.IMPLEMENTED, OpportunityStatus.DISCARDED):
@@ -856,9 +989,11 @@ def cmd_approve(ctx: Ctx, rest: str) -> str:
                                                           "em": ctx.sv.now().isoformat(), "nota": " ".join(args) or None}}
     client = ctx.s.get(Client, opp.client_id)
     audit(ctx.s, ctx.actor, "oportunidade_aprovada", client.id, "opportunity", opp.code, forma="registrada pela equipe")
+    dropped = drop_alternatives(ctx.s, client, opp, ctx.actor)
     tell_client(ctx.s, client, f"✅ Registramos a sua aprovação de *{opp.code}* — {opp.title} ({opp_value_text(opp)}). "
                                "A equipe já começa a implementação.")
-    return f"{opp.code} aprovada (registro da equipe). Cliente avisado. Depois: /implementado {opp.code}"
+    return (f"{opp.code} aprovada (registro da equipe). Cliente avisado. Depois: /implementado {opp.code}"
+            + (f"\nDescartadas por serem o caminho alternativo: {', '.join(o.code for o in dropped)}" if dropped else ""))
 
 
 def cmd_implemented(ctx: Ctx, rest: str) -> str:
@@ -877,6 +1012,7 @@ def cmd_implemented(ctx: Ctx, rest: str) -> str:
     opp.evidence = {**(opp.evidence or {}), "captura_inicio": start}
     client = ctx.s.get(Client, opp.client_id)
     audit(ctx.s, ctx.actor, "oportunidade_implementada", client.id, "opportunity", opp.code, captura_inicio=start)
+    drop_alternatives(ctx.s, client, opp, ctx.actor)
     msg = [f"🎉 *Economia implementada:* {opp.code} — {opp.title}"]
     if opp.best_monthly >= 1:
         msg.append(f"{brl(opp.best_monthly)}/mês a partir de {competence_label(start)}. Fica com você "
@@ -913,6 +1049,7 @@ def cmd_realized(ctx: Ctx, rest: str) -> str:
     if opp.status != OpportunityStatus.IMPLEMENTED:
         opp.status, opp.implemented_at = OpportunityStatus.IMPLEMENTED, opp.implemented_at or sv.now()
         opp.evidence = {**(opp.evidence or {}), "captura_inicio": (opp.evidence or {}).get("captura_inicio") or comp}
+        drop_alternatives(s, s.get(Client, opp.client_id), opp, ctx.actor)
     audit(s, ctx.actor, "economia_realizada", opp.client_id, "opportunity", opp.code, valor=nums[0], competencia=comp)
     return (f"{opp.code}: {brl(nums[0])} realizados em {competence_label(comp)}"
             + (" (substitui a presunção do mês)" if existing is not None else "") + ". Entra na próxima fatura.")
@@ -1032,6 +1169,7 @@ COMMANDS = {
     "desbloquear": cmd_unlock, "liberar": cmd_unlock, "dispensar": cmd_waive, "exigir": cmd_require,
     "encerrar": cmd_terminate, "ops": cmd_ops, "economias": cmd_ops, "reanalisar": cmd_reanalyze,
     "validar": cmd_validate, "proposta": cmd_proposal, "taxas": cmd_rates, "descartar": cmd_discard,
+    "ofertas": cmd_offers, "oferta": cmd_offer,
     "aprovar": cmd_approve, "implementado": cmd_implemented, "implementada": cmd_implemented,
     "realizado": cmd_realized, "realizada": cmd_realized, "fatura": cmd_invoice, "pago": cmd_paid, "paga": cmd_paid,
     "cancelar": cmd_cancel, "ref": cmd_ref, "custos": cmd_costs, "resumo": cmd_digest,

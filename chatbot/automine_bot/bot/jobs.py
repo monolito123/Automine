@@ -2,7 +2,7 @@
 
 - análises pendentes (alguns segundos depois do último documento recebido);
 - rotina diária, em dias úteis a partir de ``DAILY_JOBS_HOUR``: obrigações mensais (lembrete, notificação, suspensão),
-  lembretes de contrato, aprovação tácita (cláusula 6.2), faturamento e cobrança;
+  lembretes de contrato, aprovação tácita (cláusula 6.2), faturamento, cobrança e validade das tabelas de maquininha;
 - resumo dos avisos para o administrador nas horas de ``ADMIN_DIGEST_HOURS``.
 
 Cada rotina registra a execução em ``job_runs``: reiniciar o servidor não repete nada no mesmo dia, e uma rotina que
@@ -11,19 +11,21 @@ falha não fica tentando em laço — a equipe é avisada.
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import select
 
+from .. import offer_catalog
 from ..calendar_br import is_business_day
-from ..models import Client, ClientStatus, JobRun, Notification, Opportunity, OpportunityStatus, audit
+from ..models import Client, ClientStatus, JobRun, Notification, Offer, Opportunity, OpportunityStatus, audit
 from ..timeutil import fmt_date, fmt_datetime
 from . import billing, client_flow, compliance, contract_flow
-from .common import notify_admin, opp_value_text, say, tell_client
+from .common import drop_alternatives, notify_admin, opp_value_text, say, tell_client
 from .context import Services
 
 log = logging.getLogger(__name__)
 DIGEST_MAX_ITEMS = 50
+OFFER_WARNING_DAYS = 7  # aviso antes de a tabela de uma oferta vencer
 
 
 def _claim(s, job: str, key: str) -> bool:
@@ -50,6 +52,7 @@ def tacit_approvals(sv: Services, s) -> int:
         opp.evidence = {**(opp.evidence or {}), "aprovacao": {"forma": "tácita (cláusula 6.2)", "prazo": deadline,
                                                               "em": sv.now().isoformat()}}
         audit(s, "sistema", "oportunidade_aprovada", client.id, "opportunity", opp.code, forma="tacita")
+        drop_alternatives(s, client, opp, "sistema")
         tell_client(s, client, f"✅ Como não houve recusa até {fmt_date(date.fromisoformat(deadline))}, a economia "
                                f"*{opp.code}* — {opp.title} ({opp_value_text(opp)}) foi aprovada (cláusula 6.2 do contrato). "
                                "A equipe começa a implementação e te avisa por aqui.")
@@ -59,12 +62,38 @@ def tacit_approvals(sv: Services, s) -> int:
     return approved
 
 
+def offers_check(sv: Services, s) -> int:
+    """Tabela de maquininha perto de vencer ou vencida: avisa a equipe (uma vez antes e uma vez no vencimento)."""
+    today = sv.today()
+    max_age = offer_catalog.max_age_days(s)
+    warned = 0
+    for row in s.scalars(select(Offer).where(Offer.active.is_(True)).order_by(Offer.id)):
+        last_day = row.verified_at + timedelta(days=max_age)
+        if (last_day - today).days > OFFER_WARNING_DAYS:
+            continue
+        expired = today > last_day
+        if not _claim(s, "oferta_tabela", f"{row.id}:{row.verified_at.isoformat()}:{'vencida' if expired else 'aviso'}"):
+            continue
+        url = (row.spec or {}).get("url")
+        where = f" em {url}" if url else ""
+        if expired:
+            text = (f"A tabela da oferta {row.id} ({row.provider}) valeu até {fmt_date(last_day)} e saiu das comparações. "
+                    f"Confira as taxas{where} e envie /oferta {row.id} ok — ou /oferta {row.id} off se mudou.")
+        else:
+            text = (f"A tabela da oferta {row.id} ({row.provider}) vale até {fmt_date(last_day)}. Confira as taxas{where} "
+                    f"e envie /oferta {row.id} ok para mantê-la nas comparações.")
+        notify_admin(sv, s, "oferta_tabela", text)
+        warned += 1
+    return warned
+
+
 DAILY = (
     ("obrigacoes", compliance.daily_compliance),
     ("contratos", contract_flow.contract_reminders),
     ("aprovacao_tacita", tacit_approvals),
     ("faturamento", billing.monthly_billing),
     ("cobranca", billing.invoice_followups),
+    ("ofertas", offers_check),
 )
 
 

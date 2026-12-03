@@ -1,13 +1,22 @@
 """Maquininhas (POS) e gateways de pagamento: taxa efetiva por modalidade x taxa-alvo.
 
 A taxa efetiva vem do extrato real (taxa cobrada ÷ valor bruto), então já inclui tudo o que a
-adquirente desconta. A economia imediata é estimada contra as taxas-alvo de referência; a economia
-validada vem depois, com a proposta real negociada pela equipe (comando ``/proposta``).
+adquirente desconta. Para cada maquininha há dois caminhos, e o cliente escolhe um:
+
+- **negociar** com a atual (taxa, aluguel, antecipação): estimativa contra as taxas-alvo de referência, validada
+  depois com a proposta real conseguida pela equipe (``/proposta``);
+- **trocar sozinho** pela oferta pública mais barata para o volume dele (``offers.py``): economia imediata.
+
+As economias dos dois caminhos levam ``evidence["exclusivo"]`` com o mesmo grupo: aprovar uma descarta a outra.
 """
 from __future__ import annotations
 
+from math import ceil
+
 from ..references import Refs
-from ..util import brl, pct
+from ..timeutil import fmt_date
+from ..util import brl, normalize, pct
+from . import offers as offer_math
 from .findings import Finding
 
 BUCKETS = {
@@ -42,17 +51,71 @@ def compare_rates(modalidades: dict, months: int, current: dict[str, float], pro
     return total, lines
 
 
+def _switch_finding(name: str, slug: str, acq: dict, ranked: list[offer_math.Comparison], days: int, how: str,
+                    group: str) -> Finding:
+    best = ranked[0]
+    offer = best.offer
+    same = normalize(offer.provider) == normalize(name)
+    rent = (acq.get("aluguel") or 0.0) > 0
+    calc = list(best.lines)
+    if offer.upfront:
+        calc.append(f"Maquininha: {brl(offer.upfront)} uma vez, pagos com cerca de "
+                    f"{max(1, ceil(offer.upfront / (best.saving / 30)))} dias de economia")
+    calc.append(f"Fonte: {offer.source or 'tabela pública'}, conferida em {fmt_date(offer.verified_at)}"
+                + (f" — {offer.url}" if offer.url else ""))
+    calc.append(f"Hoje você recebe {offer_math.settlement_label(days)}: {how}")
+    others = [c for c in ranked[1:] if c.saving >= 1][:2]
+    if others:
+        calc.append("Outras opções: " + "; ".join(f"{c.offer.label}: {brl(c.saving)}/mês" for c in others))
+    if same:
+        title = f"Mudar de plano na {offer.provider}"
+        actions = [f"Mudar para o plano “{offer.plan}” no app da {offer.provider}" + (f" ({offer.url})" if offer.url else ""),
+                   "Mandar o próximo extrato por aqui para medirmos a economia"]
+    else:
+        title = f"Trocar a maquininha {name} pela {offer.provider}"
+        actions = [f"Pedir a maquininha da {offer.provider}" + (f" em {offer.url}" if offer.url else "")
+                   + " (se preferir, a equipe ajuda)",
+                   "Usar as duas até a nova chegar e então devolver a antiga" + (", cancelando o aluguel" if rent else ""),
+                   "Mandar o primeiro extrato da maquininha nova por aqui para medirmos a economia"]
+    return Finding(
+        front="pagamentos", kind="troca_maquininha", key=f"pagamentos:troca:{slug}", title=title,
+        description=((f"Pela tabela pública da {offer.provider} ({offer.plan})" if offer.public else
+                      f"Pela proposta que a Automine obteve da {offer.provider} ({offer.plan})")
+                     + f", as suas vendas custariam {brl(best.offer_cost)}/mês em vez de {brl(best.current_cost)}/mês. "
+                     f"Recebimento: {offer.settlement}. "
+                     + ("Você mesmo pode contratar, sem esperar negociação." if offer.public else
+                        "A equipe passa o contato para você contratar.")),
+        monthly=round(best.saving, 2), confidence="media", immediate=True, requires_human=False,
+        calculation=calc, actions=actions,
+        baseline={"taxas": {b: round(v, 4) for b, v in effective_rates(acq.get("modalidades") or {}).items()},
+                  "adquirente": name, "custo_mensal": round(best.current_cost, 2)},
+        evidence={"exclusivo": group, "caminho": "troca", "oferta": offer.id,
+                  "oferta_conferida_em": offer.verified_at.isoformat(), "prazo_cliente": days,
+                  "alternativas": [{"oferta": c.offer.id, "economia": round(c.saving, 2)} for c in ranked[1:4]]},
+    )
+
+
 def analyze(profile: dict, refs: Refs) -> list[Finding]:
     out: list[Finding] = []
     payments = profile.get("payments") or {}
     targets = {b: refs.get("taxa_alvo", b) for b in BUCKETS}
     margin = refs("pagamentos.margem_minima")
+    offers = profile.get("offers") or []
     for name, acq in (payments.get("acquirers") or {}).items():
         months = max(1, int(acq.get("months") or 1))
         mods = acq.get("modalidades") or {}
         eff = effective_rates(mods)
         contracted = (payments.get("contracted") or {}).get(name) or {}
         slug = name.lower().replace(" ", "_")[:30]
+        group = f"maquininha:{slug}"
+        negotiate = {"exclusivo": group, "caminho": "negociacao"}
+
+        # 0) Trocar sozinho pela oferta pública mais barata para o volume do cliente
+        if offers:
+            days, how = offer_math.settlement_days(acq, payments.get("prazo_recebimento"))
+            ranked = offer_math.rank(acq, offers, refs("pagamentos.outras_bandeiras") / 100, days)
+            if ranked and ranked[0].saving >= max(refs("pagamentos.troca_minima"), 0.03 * ranked[0].current_cost):
+                out.append(_switch_finding(name, slug, acq, ranked, days, how, group))
 
         # 1) Cobrança acima do contratado: estorno + correção imediata
         over = {b: eff[b] - contracted[b] for b in eff if b in contracted and eff[b] - contracted[b] > 0.05}
@@ -84,6 +147,7 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
                             "conseguem. Negociamos com a sua adquirente e com as concorrentes.",
                 monthly=round(saving, 2), confidence="media", immediate=True, requires_human=True,
                 calculation=lines, baseline={"taxas": {b: round(v, 4) for b, v in base.items()}, "adquirente": name},
+                evidence=dict(negotiate),
                 actions=["Equipe Automine negocia a taxa atual e cota adquirentes concorrentes",
                          "Você aprova a melhor proposta por aqui; a troca não precisa parar suas vendas"],
             ))
@@ -99,7 +163,7 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
                 monthly=round(rent - target_rent, 2), confidence="alta", immediate=True, requires_human=True,
                 calculation=[f"Aluguel atual: {brl(rent)}/mês", f"Referência: {brl(target_rent)}/mês"],
                 actions=["Negociar isenção do aluguel ou trocar por máquina própria"],
-                baseline={"aluguel_mensal": round(rent, 2)},
+                baseline={"aluguel_mensal": round(rent, 2)}, evidence=dict(negotiate),
             ))
 
         # 4) Antecipação de recebíveis
@@ -122,7 +186,7 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
                 title=f"Reduzir o custo de antecipação ({name})",
                 description="Antecipar recebíveis é um empréstimo caro. Dá para negociar a taxa ou planejar o caixa para antecipar menos.",
                 monthly=round(saving_ant, 2), confidence=conf, immediate=True, requires_human=True,
-                calculation=calc, baseline={"antecipacao_mensal": round(antecip, 2)},
+                calculation=calc, baseline={"antecipacao_mensal": round(antecip, 2)}, evidence=dict(negotiate),
                 actions=["Negociar a taxa de antecipação", "Desligar a antecipação automática quando o caixa permitir"],
             ))
 

@@ -343,6 +343,27 @@ class Reference(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 
+class Offer(Base):
+    """Oferta de maquininha que o cliente pode contratar sozinho (tabela pública ou proposta registrada pela equipe).
+
+    ``spec`` guarda a oferta completa no formato de ``data/ofertas.json`` (faixas, taxas, custos, fonte). As do pacote
+    são atualizadas quando o arquivo traz uma conferência mais nova; ``active`` e as ofertas da equipe ficam com o banco.
+    """
+
+    __tablename__ = "offers"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(60))
+    plan: Mapped[str] = mapped_column(String(120))
+    settlement_days: Mapped[int] = mapped_column(Integer, default=1)
+    spec: Mapped[dict] = mapped_column(JSONDict, default=dict)
+    verified_at: Mapped[date] = mapped_column(Date)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    source: Mapped[str] = mapped_column(String(10), default="pacote")  # pacote | equipe
+    updated_by: Mapped[str] = mapped_column(String(30), default="sistema")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
 class Notification(Base):
     """Fila de avisos ao administrador (enviados na hora se urgentes, ou em resumo)."""
 

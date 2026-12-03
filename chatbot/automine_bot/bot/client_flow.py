@@ -16,8 +16,9 @@ from ..timeutil import competence_label
 from ..transport import queue_document
 from ..util import brl, normalize
 from . import billing, compliance, texts
-from .common import (client_contacts, find_opportunity, net_of, notify_admin, opp_block, opp_detail, opp_status_label,
-                     opp_value_text, plan_text, say, tell_client, totals)
+from .common import (ALTERNATIVES_NOTE, best_paths, client_contacts, drop_alternatives, find_opportunity, has_alternatives,
+                     net_of, notify_admin, opp_block, opp_detail, opp_status_label, opp_value_text, plan_text, say, tell_client,
+                     totals)
 from .context import Inbound, Services
 
 log = logging.getLogger(__name__)
@@ -148,6 +149,9 @@ def economies_text(s, client: Client) -> str:
     if done_m or done_o:
         lines.append(f"Economia em andamento: *{brl(done_m)}/mês*" + (f" + {brl(done_o)} recuperados" if done_o else ""))
     lines.append(f"Potencial total identificado: *{brl(all_m)}/mês*" + (f" + {brl(all_o)} de recuperação" if all_o else ""))
+    if has_alternatives([o for o in opps if o.status in (OpportunityStatus.ESTIMATED, OpportunityStatus.VALIDATED,
+                                                          OpportunityStatus.IN_VALIDATION)]):
+        lines.append("\n" + ALTERNATIVES_NOTE)
     if any(o.status in (OpportunityStatus.ESTIMATED, OpportunityStatus.VALIDATED) for o in opps):
         lines.append("\nPara autorizar: *APROVO* e o código (ex.: APROVO OP-000012). Para ver a conta: *DETALHES* e o código.")
     return "\n".join(lines).strip()
@@ -211,7 +215,7 @@ def _approve(sv, s, contact, client, text):
     if not targets:
         waiting = _awaiting(s, client)
         if "toda" in normalize(text) and waiting:
-            targets = waiting
+            targets = best_paths(waiting)
         elif len(waiting) == 1:
             targets = waiting
         elif waiting:
@@ -221,8 +225,10 @@ def _approve(sv, s, contact, client, text):
         else:
             say(s, contact.wa_id, "Não há economia aguardando aprovação agora. Responda *2* para ver todas.")
             return
-    approved = []
+    approved, dropped = [], []
     for o in targets:
+        if o.status == OpportunityStatus.DISCARDED and o in dropped:
+            continue
         if o.status == OpportunityStatus.IN_VALIDATION or (o.requires_human and o.status == OpportunityStatus.ESTIMATED):
             say(s, contact.wa_id, f"{o.code} ainda está em validação pela equipe. Aviso quando o valor estiver confirmado. 🙂")
             continue
@@ -233,13 +239,17 @@ def _approve(sv, s, contact, client, text):
         o.evidence = {**(o.evidence or {}), "aprovacao": {"forma": "expressa", "por": contact.wa_id, "em": sv.now().isoformat()}}
         audit(s, contact.wa_id, "oportunidade_aprovada", client.id, "opportunity", o.code, forma="expressa")
         approved.append(o)
+        dropped += drop_alternatives(s, client, o, contact.wa_id)
     if not approved:
         return
     m, one = totals(approved)
+    alt = ("\n" + "\n".join(f"{o.code} ({o.title}) saiu da lista: era o outro caminho para a mesma maquininha."
+                             for o in dropped)) if dropped else ""
     say(s, contact.wa_id, "✅ *Aprovado!* " + ", ".join(o.code for o in approved) +
-        f"\nEconomia: {brl(m)}/mês" + (f" + {brl(one)} de recuperação" if one else "") +
+        f"\nEconomia: {brl(m)}/mês" + (f" + {brl(one)} de recuperação" if one else "") + alt +
         "\n\nA equipe começa a implementação e te mantém informado por aqui.")
     notify_admin(sv, s, "aprovacao", "Cliente aprovou:\n" + "\n".join(f"• {o.code} {o.title} — {opp_value_text(o)}" for o in approved)
+                 + ("\nDescartadas (caminho alternativo): " + ", ".join(o.code for o in dropped) if dropped else "")
                  + "\nDepois de implementar: /implementado " + approved[0].code, client=client, urgent=True)
 
 
@@ -376,6 +386,8 @@ def analyze_and_report(sv: Services, s, client: Client) -> list[Opportunity]:
              f"{client.display_name}!*", ""]
     for i, o in enumerate(immediate + validating, start=1):
         lines += [opp_block(o, i), ""]
+    if has_alternatives(immediate + validating):
+        lines += [ALTERNATIVES_NOTE, ""]
     m, one = totals(immediate)
     vm, vo = totals(validating)
     if immediate:

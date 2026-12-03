@@ -7,6 +7,7 @@ from datetime import date
 from sqlalchemy import select
 
 from ..models import Client, Document, Opportunity, OpportunityStatus, next_code
+from ..offer_catalog import offers_for_analysis
 from ..references import Refs
 from ..timeutil import local_today
 from . import banking, payments, suppliers, tax, utilities
@@ -98,6 +99,8 @@ def build_profile(session, client: Client, today: date | None = None) -> dict:
     # taxas contratadas informadas pela equipe (/taxas) têm prioridade
     for name, rates in (client.profile.get("taxas_contratadas") or {}).items():
         profile["payments"]["contracted"].setdefault(name, {}).update(rates)
+    profile["payments"]["prazo_recebimento"] = (client.profile or {}).get("prazo_recebimento")
+    profile["offers"] = offers_for_analysis(session, profile["today"]) if profile["payments"]["acquirers"] else []
     return profile
 
 

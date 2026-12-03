@@ -12,6 +12,7 @@ from ..config import Settings
 from ..db import Database
 from ..documents.llm import LLMReader
 from ..documents.pipeline import DocumentPipeline
+from ..offer_catalog import sync_offers
 from ..references import ensure_defaults
 from ..storage import Storage, load_or_create_key
 from ..timeutil import to_local, utcnow
@@ -52,6 +53,7 @@ def build_services(settings: Settings) -> Services:
     db.create_all()
     with db.session() as s:
         ensure_defaults(s)
+        sync_offers(s)
     storage = Storage(settings.files_dir, load_or_create_key(settings.storage_key, settings.data_dir))
     llm = LLMReader(settings) if settings.llm_enabled else None
     return Services(settings=settings, db=db, storage=storage, pipeline=DocumentPipeline(settings, storage, llm), llm=llm)

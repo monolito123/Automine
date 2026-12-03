@@ -17,6 +17,8 @@
 | Consulta de CNPJ (BrasilAPI) | R$ 0 | Pública e gratuita |
 | Contrato em PDF e validação da assinatura gov.br | R$ 0 | Gerado e conferido no servidor; o cliente assina de graça no gov.br |
 | Fatura com PIX "copia e cola" estático | R$ 0 de integração | Seu banco pode cobrar tarifa por PIX recebido em conta PJ; compare |
+| Monitor externo (Healthchecks.io, plano gratuito) | R$ 0 | Avisa a equipe se o robô ou o WhatsApp caírem ([IMPLANTACAO.md](IMPLANTACAO.md#9-monitor-externo-gratuito)) |
+| Vitrine de maquininhas e comparação de preços entre clientes | R$ 0 | Tabelas públicas e dados dos próprios clientes, sem serviço pago |
 | **Total fixo** | **R$ 0 + chip** | |
 
 ### IA paga (opcional)

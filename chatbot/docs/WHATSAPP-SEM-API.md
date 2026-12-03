@@ -33,6 +33,7 @@ A probabilidade de bloqueio depende do **comportamento** do número, não da bib
 4. **Peça que os clientes salvem o contato.** Números salvos e conversas de ida e volta contam a favor.
 5. **Abra o WhatsApp no celular do robô** pelo menos uma vez por semana.
 6. **Não instale pacotes "anti-ban" de terceiros** no gateway. Há relatos de pacotes desse tipo roubando a sessão do WhatsApp. O gateway usa só a biblioteca oficial do projeto Baileys, com versão fixada.
+7. **Ligue o monitor externo** ([IMPLANTACAO.md](IMPLANTACAO.md#9-monitor-externo-gratuito)). Se o WhatsApp desconectar, por exemplo porque alguém removeu o aparelho no celular, a equipe é avisada em poucos minutos, em vez de descobrir quando um cliente reclamar.
 
 ## Se o número for bloqueado
 

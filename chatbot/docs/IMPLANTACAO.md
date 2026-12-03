@@ -7,6 +7,7 @@ Tempo: cerca de uma hora. Custo: R$ 0 (só o chip do número do robô).
 - Um **número de WhatsApp só para o robô**, num celular que fique com a equipe. Veja o porquê em [WHATSAPP-SEM-API.md](WHATSAPP-SEM-API.md).
 - Uma conta na **Oracle Cloud**. Ela pede cartão para conferir a identidade, mas os recursos "Always Free" não são cobrados.
 - O cartão da Automine para a faturação, se for fazer o passo 3 (recomendado).
+- Uma conta gratuita no **Healthchecks.io**, para saber se o robô cair (passo 9, recomendado).
 
 ## 1. Criar a conta e escolher a região
 
@@ -159,7 +160,33 @@ bash deploy/restore.sh backups/automine-AAAAMMDD-HHMMSS.tar.gz.gpg
 
 O script pede a senha do backup se a do `.env` novo não servir. Ele traz de volta o banco, os documentos, o `.env` original e a sessão do WhatsApp, sem precisar parear de novo se a sessão ainda for válida. Os dados que estavam na máquina ficam guardados em `data.antes-da-restauracao-*`.
 
-## 9. Atualizar
+## 9. Monitor externo (gratuito)
+
+Se a máquina cair, o robô não consegue avisar ninguém. Por isso ele manda um sinal a cada 5 minutos para um serviço de fora, que avisa a equipe quando os sinais param ou chegam com falha.
+
+1. Crie uma conta em [healthchecks.io](https://healthchecks.io). O plano gratuito (Hobbyist) monitora até 20 verificações; o robô usa uma.
+2. Crie uma verificação, por exemplo "Robô Automine", com agenda simples: **Period** de 5 minutos e **Grace Time** de 5 minutos.
+3. Em **Integrations**, confira quem recebe o aviso. O e-mail da conta já vem configurado; veja ali os outros canais que o plano oferece.
+4. Copie a URL de ping da verificação (`https://hc-ping.com/…`) para o `.env`, em `HEALTHCHECK_URL`, e aplique:
+
+```bash
+docker compose up -d
+```
+
+5. Do celular da equipe, mande `/status`: a linha "Monitor externo" mostra o último sinal.
+
+| Situação | Quando chega o aviso |
+|---|---|
+| Máquina, Docker ou robô fora do ar, ou servidor sem internet | depois de 10 minutos sem sinal (Period + Grace Time) |
+| WhatsApp desconectado, inclusive o aparelho removido no celular | 3 minutos depois de o robô perceber |
+| Fila de envio parada: mensagem esperando há mais de 10 minutos sem nenhum envio nesse tempo | 3 minutos depois |
+| Rotinas agendadas (lembretes, bloqueios, faturas) falhando seguidamente | 3 minutos depois |
+
+Os 3 minutos de tolerância evitam alarme falso numa reconexão rápida do WhatsApp. Um lote grande de mensagens saindo devagar (o gateway envia até 20 por minuto) não conta como fila parada. Quando tudo volta ao normal, o próximo sinal fecha o alerta.
+
+O sinal leva só o estado técnico, como "WhatsApp: desconectado" ou o número de mensagens na fila. Nunca leva mensagens, telefones ou dados de clientes.
+
+## 10. Atualizar
 
 ```bash
 bash deploy/update.sh
@@ -167,7 +194,7 @@ bash deploy/update.sh
 
 O script faz backup, baixa a versão nova, reconstrói e reinicia, em cerca de um minuto. Mensagens que chegarem durante a troca ficam guardadas pelo gateway e são entregues quando o robô volta.
 
-## 10. Rodar num computador do escritório (piloto sem nuvem)
+## 11. Rodar num computador do escritório (piloto sem nuvem)
 
 Funciona em qualquer Linux, ou no Windows com WSL. Também serve para testar antes da nuvem:
 
@@ -196,5 +223,6 @@ O computador precisa ficar ligado. Para o dia a dia, a nuvem é melhor.
 | O número foi banido | Veja [WHATSAPP-SEM-API.md](WHATSAPP-SEM-API.md#se-o-número-for-bloqueado) |
 | Os containers não acessam a internet | Confira se as regras do Docker vêm antes do `REJECT` em `sudo iptables -L FORWARD -n --line-numbers`, depois rode `sudo systemctl restart docker` |
 | Erros ou respostas estranhas | `docker compose logs --tail 200 bot`. A equipe também recebe um aviso no WhatsApp a cada erro |
+| Alerta do monitor externo | No Healthchecks.io, o evento de falha da verificação traz o motivo. Na máquina, rode `bash deploy/status.sh`. Se os sinais simplesmente pararam, a máquina, o Docker ou a internet do servidor caíram (veja o passo 3) |
 | Disco cheio | `docker system prune -f` e confira a pasta `backups/` |
 | Mensagens recebidas com o robô fora do ar | Ficam em `data/whatsapp/inbound-nao-entregues.jsonl` e são reenviadas sozinhas a cada 5 minutos |

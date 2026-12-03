@@ -2,7 +2,7 @@
 
 Um serviço gratuito de “dead man's switch” (por exemplo o Healthchecks.io, com 20 verificações no plano gratuito)
 recebe um sinal a cada ``HEALTHCHECK_MINUTES``. Se os sinais param — VM desligada, bot travado, servidor sem
-internet — o serviço avisa a equipe por e-mail, Telegram ou outro canal, de fora do servidor.
+internet — o serviço avisa a equipe por e-mail ou outro canal configurado nele, de fora do servidor.
 
 Quando o bot está vivo mas os clientes não estão sendo atendidos — WhatsApp desconectado, fila de envio parada (há
 mensagem esperando há mais de 10 minutos e nada saiu nesse tempo) ou rotinas agendadas falhando —, o sinal vai para

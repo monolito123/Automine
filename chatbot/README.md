@@ -6,12 +6,12 @@ Assistente que atende os clientes da Automine pelo WhatsApp do começo ao fim, s
 2. **Envia o contrato** em PDF, espera a **assinatura gov.br**, confere a assinatura no próprio servidor e **libera o acesso** daquele número na hora.
 3. **Pede os documentos certos** (PGDAS-D, guias, folha, extratos da maquininha, XML de notas, contas de consumo, extratos bancários), lê cada um **sem IA paga** e mostra na hora as **economias imediatas** com a memória de cálculo:
    - tributário: Fator R, segregação de receitas monofásicas e com ICMS-ST, troca de regime, guias pagas em dobro, multas por atraso;
-   - maquininhas e gateways: taxa efetiva por modalidade, cobrança acima do contratado, aluguel e antecipação;
-   - fornecedores e estoque: mesmo produto comprado mais caro, parado no estoque;
+   - maquininhas e gateways: taxa efetiva por modalidade, cobrança acima do contratado, aluguel e antecipação, e a comparação com as tabelas públicas (InfinitePay, Mercado Pago): o cliente escolhe entre **trocar sozinho** ou deixar a equipe **negociar**;
+   - fornecedores e estoque: mesmo produto comprado mais caro, parado no estoque, e o preço que **outras empresas clientes** pagam pelo mesmo produto (só a mediana, sem identificar ninguém);
    - energia, água, telefonia e tarifas bancárias.
 4. Manda para a **equipe validar** as economias que dependem de negociação (maquininha, fornecedor). Depois da validação, o cliente **aprova pelo WhatsApp**, ou a economia conta como aprovada pelo silêncio, nos termos do contrato.
 5. Todo mês **cobra os documentos**, **bloqueia o acesso** de quem não envia (com avisos antes) e libera sozinho quando o cliente regulariza.
-6. Emite a **fatura da comissão com PIX** e trata contestação, cancelamento e pagamento.
+6. **Mede a economia realizada** com os documentos do mês (extrato da maquininha, notas de compra, extrato bancário), emite a **fatura da comissão com PIX** e trata contestação, cancelamento e pagamento. A economia presumida só vale quando falta documento.
 7. Conversa com a **equipe** pelo WhatsApp: resumo diário, documentos para conferir, contratos assinados e mais de 40 comandos (`/status`, `/validar`, `/proposta`…).
 
 A Automine só ganha comissão sobre a economia gerada. Por isso o robô registra a linha de base de cada economia, o período de captura e a aprovação, que sustentam a cobrança.
@@ -66,7 +66,7 @@ git clone https://github.com/monolito123/Automine.git
 cd Automine/chatbot && bash deploy/oracle-setup.sh
 ```
 
-Depois, preencha o `.env`, escaneie o QR code com o celular do robô (`docker compose logs -f gateway`) e confira com `bash deploy/status.sh`.
+Depois, preencha o `.env`, escaneie o QR code com o celular do robô (`docker compose logs -f gateway`) e confira com `bash deploy/status.sh`. Ligue também o **monitor externo gratuito** (passo 9 da implantação): se o robô ou o WhatsApp caírem, a equipe recebe um aviso.
 
 ## Custos
 
@@ -79,6 +79,7 @@ Depois, preencha o `.env`, escaneie o QR code com o celular do robô (`docker co
 | Assinatura gov.br do cliente | R$ 0 |
 | PIX estático nas faturas | R$ 0 de integração (veja a tarifa de recebimento do seu banco) |
 | IA para documentos difíceis (opcional, desligada) | menos de 1 centavo por documento, com teto diário |
+| Monitor externo (Healthchecks.io, plano gratuito) | R$ 0 |
 
 Detalhes e sugestões de economia: [docs/CUSTOS.md](docs/CUSTOS.md).
 
@@ -99,6 +100,7 @@ Detalhes e sugestões de economia: [docs/CUSTOS.md](docs/CUSTOS.md).
 | `automine_bot/documents/` | leitura de documentos (PDF, foto, planilha, OFX, XML de NF-e) |
 | `automine_bot/analysis/` | cálculo das economias e da comissão |
 | `automine_bot/contracts/` | contrato v2 (texto, PDF, página do site, validação da assinatura) |
+| `automine_bot/data/` | tabelas públicas de maquininhas da vitrine (`ofertas.json`) |
 | `gateway/` | conexão com o WhatsApp (Node + Baileys) |
 | `deploy/` | instalação na Oracle, backup, restauração, atualização e status |
 | `scripts/` | configuração inicial, simulador e geração da página do contrato |

@@ -30,6 +30,9 @@ O contrato é gerado para cada cliente a partir de `automine_bot/contracts/claus
 | Comissões sobrevivem ao encerramento; multa na saída durante os primeiros 90 dias; resolução imediata por fraude | 11 |
 | Atualização do contrato para oportunidades futuras com aviso de 30 dias | 12.2 |
 | Foro do domicílio da Automine | 12.4 |
+| Uso dos preços de compra, sem identificar o cliente, para comparar preços entre clientes (cada um vê só valores agregados de pelo menos 3 empresas) e para buscar condições equivalentes com fornecedores (desde a v2.1) | 9.3 |
+
+Como o robô aplica as cláusulas 7.3 e 7.4: todo mês ele **mede** cada economia implementada com os documentos do mês, aplicando a diferença de taxa ou preço ao volume real (normalização de volume e mix). Quando falta o documento que mede, vale a economia **presumida**. O método usado fica no demonstrativo (8.1). Detalhes em [OPERACAO.md](OPERACAO.md#economia-medida-nos-documentos-cláusula-73).
 
 ## Assinatura gov.br: como funciona
 
@@ -53,3 +56,6 @@ Este texto foi preparado para dar o máximo de proteção possível à Automine 
 3. **Anexo IV (dados pessoais):** mantenha atualizada a lista de suboperadores. Hoje são o provedor de nuvem (Oracle), o WhatsApp (Meta) e, se a IA for ligada, a Anthropic.
 4. **Canal oficial e WhatsApp não oficial:** se o número do robô for bloqueado, o contrato continua válido pelo e-mail cadastrado. Avise os clientes do número novo pelo canal oficial.
 5. **Negativação:** sempre com aviso prévio por escrito (o robô já avisa antes).
+6. **Comparação de preços entre clientes (9.3, v2.1):** o cliente vê só a mediana de pelo menos 3 outras empresas; a equipe vê fornecedor, preço e data para pedir cotações, sem citar quem comprou. Confirme se a autorização basta diante do dever de sigilo (9.5) e se o Anexo IV deve citar essa finalidade. Contratos enviados na v2.0 não têm a autorização expressa.
+
+**Versão:** cada contrato enviado registra a versão do texto (hoje 2.1, em `automine_bot/contracts/clauses.py`). Ao mudar uma cláusula, mude a versão e gere de novo a página do site com `python scripts/build_contract_page.py`.

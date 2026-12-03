@@ -34,6 +34,31 @@ def capture_start(opp: Opportunity) -> str | None:
     return competence_of(to_local(opp.implemented_at).date()) if opp.implemented_at else None
 
 
+def capture_end(sv: Services, opp: Opportunity) -> str | None:
+    """Última competência do período de captura da economia (cláusula 7.2)."""
+    start = capture_start(opp)
+    if not start:
+        return None
+    year, month = divmod(int(start[:4]) * 12 + int(start[5:7]) - 1 + sv.settings.capture_months - 1, 12)
+    return f"{year:04d}-{month + 1:02d}"
+
+
+def capture_tail(sv: Services, s, client: Client) -> list[Opportunity]:
+    """Economias implementadas com mês ainda a faturar: a fatura de cada mês sai no mês seguinte (cláusula 11.3-a)."""
+    last_billable = previous_competence(sv.today())
+    opps = s.scalars(select(Opportunity).where(Opportunity.client_id == client.id,
+                                               Opportunity.status == OpportunityStatus.IMPLEMENTED).order_by(Opportunity.id))
+    return [o for o in opps if (capture_end(sv, o) or "") >= last_billable]
+
+
+def collecting(sv: Services, s, client: Client) -> bool:
+    """Depois do encerramento, ainda há o que cobrar ou conciliar: captura em curso, realização sem fatura ou fatura
+    em aberto. Enquanto isso o robô fatura todo mês e atende o cliente nas faturas e na medição."""
+    unbilled = s.scalar(select(Realization.id).where(Realization.client_id == client.id,
+                                                     Realization.invoice_id.is_(None)).limit(1))
+    return unbilled is not None or bool(open_invoices(s, client)) or bool(capture_tail(sv, s, client))
+
+
 def register_presumed(sv: Services, s, client: Client, comp: str) -> list[Realization]:
     """Cláusula 7.4: implementada a economia, presume-se mantida a economia mensal validada no período de captura."""
     out = []
@@ -192,7 +217,7 @@ def generate_invoice(sv: Services, s, client: Client, comp: str, actor: str = "s
         for key, value in fields.items():
             setattr(inv, key, value)
     else:
-        inv = Invoice(client_id=client.id, period=comp, **fields)
+        inv = Invoice(client_id=client.id, period=comp, created_at=sv.now(), **fields)
         s.add(inv)
     s.flush()
     for r in rows:
@@ -219,6 +244,10 @@ def send_invoice(sv: Services, s, client: Client, inv: Invoice) -> None:
              f"Vencimento: {fmt_date(inv.due_date)}", "",
              f"Você pode contestar qualquer item até {fmt_date(inv.contest_deadline)} respondendo *CONTESTO* e o motivo. "
              "Depois disso o demonstrativo é considerado aceito (cláusula 8.2)."]
+    if client.status == ClientStatus.TERMINATED:
+        lines += ["", "Contrato encerrado: esta fatura cobra as economias já implementadas, até o fim de cada período de "
+                      "captura (cláusula 11.3). Para que a economia seja medida, e não presumida (cláusula 7.4), mande por "
+                      f"aqui o extrato de cada mês até o {sv.settings.monthly_due_business_day}º dia útil do mês seguinte."]
     path = (inv.details or {}).get("pdf_path")
     for c in client_contacts(s, client):
         if path:
@@ -239,7 +268,10 @@ def billing_due(sv: Services, client: Client, today: date) -> tuple[str, date]:
 def monthly_billing(sv: Services, s) -> int:
     today = sv.today()
     count = 0
-    for client in s.scalars(select(Client).where(Client.status.in_((ClientStatus.ACTIVE, ClientStatus.LOCKED)))):
+    statuses = (ClientStatus.ACTIVE, ClientStatus.LOCKED, ClientStatus.TERMINATED)
+    for client in s.scalars(select(Client).where(Client.status.in_(statuses)).order_by(Client.id)):
+        if client.status == ClientStatus.TERMINATED and not collecting(sv, s, client):
+            continue  # cláusula 11.3: depois do encerramento, só enquanto houver comissão a cobrar
         comp, when = billing_due(sv, client, today)
         if today >= when and generate_invoice(sv, s, client, comp) is not None:
             count += 1
@@ -266,7 +298,13 @@ def invoice_followups(sv: Services, s) -> int:
         inv.details = details
         msg = (f"Oi! A fatura {inv.code} ({brl(inv.amount)}) venceu em {fmt_date(inv.due_date)}. Se já pagou, desconsidere 🙂 "
                "Para receber o PIX de novo, responda *PIX*.")
-        if step == 15:
+        if step == 15 and client.status == ClientStatus.TERMINATED:
+            msg += ("\nAtrasos acima de 15 dias permitem o protesto da duplicata e, com aviso prévio, o registro em "
+                    "cadastros de proteção ao crédito (cláusulas 8.4 e 8.5).")
+            notify_admin(sv, s, "fatura_atrasada", f"Fatura {inv.code} com {days} dias de atraso ({brl(inv.amount)}), "
+                         "contrato encerrado. Avalie o protesto da duplicata (cláusula 8.4) ou a negativação com aviso "
+                         "(cláusula 8.5).", client=client, urgent=True)
+        elif step == 15:
             msg += "\nAtrasos acima de 15 dias permitem suspender os serviços (cláusula 8.5)."
             notify_admin(sv, s, "fatura_atrasada", f"Fatura {inv.code} com {days} dias de atraso ({brl(inv.amount)}). "
                          "Avalie /bloquear.", client=client, urgent=True)

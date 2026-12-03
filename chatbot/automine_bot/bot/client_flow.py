@@ -1,4 +1,5 @@
-"""Atendimento do cliente ativo (e do suspenso): documentos, economias, pendências, faturas e dúvidas.
+"""Atendimento do cliente ativo (e do suspenso): documentos, economias, pendências, faturas e dúvidas. Depois do
+encerramento, enquanto houver comissão a cobrar (cláusula 11.3), o cliente segue atendido nas faturas e na medição.
 
 Tudo por palavras-chave e menus numerados — sem IA paga. A análise roda alguns segundos depois do último arquivo
 recebido (``ANALYSIS_DEBOUNCE_SECONDS``), para não mandar uma mensagem por arquivo quando o cliente envia vários juntos.
@@ -83,6 +84,51 @@ def handle(sv: Services, s, ev: Inbound, contact: Contact, client: Client) -> No
         _locked_reply(sv, s, contact, client)
         return
     MENU_ACTIONS[option](sv, s, contact, client)
+
+
+SPECIALIST_WORDS = ("especialista", "atendente", "retomar", "voltar", "humano")
+
+
+def handle_terminated(sv: Services, s, ev: Inbound, contact: Contact, client: Client) -> None:
+    """Contrato encerrado. Enquanto houver comissão a cobrar ou a conciliar (cláusula 11.3), o cliente vê e paga as
+    faturas, contesta, confere a conta e manda os documentos que medem a economia; depois disso, só a equipe."""
+    n = normalize(ev.body or "").strip(" .!?")
+    if any(w in n for w in SPECIALIST_WORDS):
+        notify_admin(sv, s, "pedido_especialista", f"{contact.name or contact.profile_name or contact.wa_id} "
+                     f"({contact.wa_id}) quer falar sobre o contrato encerrado.", client=client, urgent=True)
+        say(s, contact.wa_id, texts.ASK_SPECIALIST)
+        return
+    if not billing.collecting(sv, s, client):
+        say(s, contact.wa_id, texts.TERMINATED)
+        return
+    if ev.has_file:
+        receive_terminated_files(sv, s, ev, contact, client)
+        return
+    first = n.split(" ", 1)[0] if n else ""
+    if first in ("contesto", "contestar", "contestacao", "contestação"):
+        say(s, contact.wa_id, billing.contest(sv, s, client, ev.body.split(" ", 1)[1] if " " in ev.body else ""))
+    elif n in ("pix", "codigo pix", "código pix", "boleto", "pagar", "2 via", "segunda via"):
+        if not billing.resend_pix(sv, s, client, contact.wa_id):
+            say(s, contact.wa_id, "Não há fatura em aberto no momento. ✅")
+    elif first in ("detalhes", "detalhe", "calculo", "cálculo", "memoria", "memória"):
+        _details(sv, s, contact, client, ev.body)
+    elif any(w in n for w in ("fatura", "cobranca", "cobrança", "comissao", "comissão", "pagamento")):
+        _invoices(sv, s, contact, client)
+    elif "contrato" in n:
+        _contract(sv, s, contact, client)
+    else:
+        say(s, contact.wa_id, texts.TERMINATED_COLLECTING)
+
+
+def receive_terminated_files(sv: Services, s, ev: Inbound, contact: Contact, client: Client, quiet: bool = False) -> None:
+    """Documento de cliente encerrado ainda em captura: mede a economia do mês na hora (cláusulas 7.3 e 11.3)."""
+    if receive_files(sv, s, ev, contact, client, quiet=quiet):
+        try:
+            billing.register_measured(sv, s, client)
+        except Exception:  # noqa: BLE001 — a medição se repete na fatura; não pode travar o atendimento
+            log.exception("medição falhou para o cliente %s", client.id)
+            notify_admin(sv, s, "erro_medicao", "A medição da economia realizada falhou; veja os logs.", client=client,
+                         urgent=True)
 
 
 def _menu_option(n: str) -> str | None:
@@ -272,7 +318,12 @@ def _refuse(sv, s, contact, client, text):
 def _details(sv, s, contact, client, text):
     opp = find_opportunity(s, client, text)
     if opp is None:
-        say(s, contact.wa_id, "Me diga o código, por exemplo: *DETALHES OP-000012*. Responda *2* para ver a lista.")
+        if client.status == ClientStatus.TERMINATED:  # sem o menu numerado: mostra as que ainda estão em captura
+            codes = ", ".join(o.code for o in billing.capture_tail(sv, s, client))
+            hint = f" Economias em captura: {codes}." if codes else ""
+        else:
+            hint = " Responda *2* para ver a lista."
+        say(s, contact.wa_id, f"Me diga o código, por exemplo: *DETALHES OP-000012*.{hint}")
         return
     text = opp_detail(opp, client)
     realized = list(s.scalars(select(Realization).where(Realization.opportunity_id == opp.id).order_by(Realization.period)))
@@ -313,7 +364,9 @@ def receive_files(sv: Services, s, ev: Inbound, contact: Contact, client: Client
                              document_id=r.document.id)
     if not quiet:
         msg = "Recebi:\n" + "\n".join(lines[:12]) + (f"\n… e mais {len(lines) - 12}" if len(lines) > 12 else "")
-        if new:
+        if new and client.status == ClientStatus.TERMINATED:
+            msg += "\n\nVou usar para medir a economia do mês (cláusula 7.3) e para conferir as faturas. 🔎"
+        elif new:
             msg += "\n\nVou cruzar os dados e já te mostro as economias. 🔎"
         say(s, contact.wa_id, msg)
     if client.status == ClientStatus.LOCKED:
@@ -341,7 +394,7 @@ def register_results(sv: Services, s, client: Client, results: list) -> tuple[li
                          (" (vai para conferência)" if r.needs_review else ""))
         if r.needs_review:
             review.append(r)
-    if new:
+    if new and client.status != ClientStatus.TERMINATED:  # encerrado: sem economias novas, só medição (cl. 11.3)
         schedule_analysis(sv, client)
     return lines, review, new
 

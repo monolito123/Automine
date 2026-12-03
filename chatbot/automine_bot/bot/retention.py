@@ -4,9 +4,9 @@ Encerrado o contrato, as cópias operacionais saem em até 30 dias. Fica só o q
 de direitos da Automine, cada grupo até o seu prazo:
 
 - contrato assinado: não sai sozinho (é registro da Automine, como as faturas);
-- documentos das frentes com economia aprovada, implementada ou já realizada: linha de base e medição das comissões
-  (cláusulas 7.3, 8.1 e 11.3-a), até 5 anos depois do término ou da última fatura, o que vier por último, e nunca com
-  fatura em aberto;
+- documentos das frentes com economia aprovada, implementada ou já realizada, e os que chegam depois do encerramento
+  (medição e contestação de faturas): linha de base e medição das comissões (cláusulas 7.3, 8.1 e 11.3-a), até 5 anos
+  depois do término ou da última fatura, o que vier por último, e nunca com fatura em aberto;
 - documentos das frentes com economia apresentada e não aprovada: até 12 meses depois do término, prazo em que a
   implementação pelo próprio cliente ainda gera comissão (cláusulas 6.3 e 11.3-b);
 - o resto: em até 30 dias (no último dia útil do prazo, porque a rotina diária só roda em dia útil).
@@ -92,6 +92,11 @@ def ended_on(client: Client) -> date:
     return to_local(client.terminated_at).date()
 
 
+def claim_until(client: Client) -> date:
+    """Até quando a implementação pelo próprio cliente de uma economia apresentada gera comissão (cláusulas 6.3 e 11.3)."""
+    return _add_months(ended_on(client), CLAIM_MONTHS)
+
+
 def cleanup_date(end: date) -> date:
     """Último dia útil até 30 dias depois do término: a rotina diária só roda em dia útil."""
     d = end + timedelta(days=CLEANUP_DAYS)
@@ -123,7 +128,9 @@ def plan(s, client: Client) -> list[Batch]:
     kinds_billed = {k for f in billed for k in FRONT_KINDS.get(f, ())}
     kinds_presented = {k for f in presented for k in FRONT_KINDS.get(f, ())}
     invoices = list(s.scalars(select(Invoice).where(Invoice.client_id == client.id)))
-    last = max([end] + [to_local(i.created_at).date() for i in invoices] + [i.due_date for i in invoices if i.due_date])
+    # prazo contado do vencimento (cobrança) ou do pagamento (defesa), o que vier por último
+    last = max([end] + [i.due_date for i in invoices if i.due_date]
+               + [to_local(i.paid_at).date() for i in invoices if i.paid_at])
     unpaid = [i.code for i in invoices if i.status in OPEN]
     contract_files = {p for c in s.scalars(select(Contract).where(Contract.client_id == client.id))
                       for p in (c.pdf_path, c.signed_pdf_path, c.countersigned_pdf_path) if p}
@@ -131,7 +138,7 @@ def plan(s, client: Client) -> list[Batch]:
         CONTRACT: Batch(CONTRACT, None, "registro da Automine"),
         COMMISSION: Batch(COMMISSION, None, f"fatura em aberto: {', '.join(unpaid)}") if unpaid
         else Batch(COMMISSION, _add_months(last, 12 * LEGAL_YEARS)),
-        PRESENTED: Batch(PRESENTED, _add_months(end, CLAIM_MONTHS)),
+        PRESENTED: Batch(PRESENTED, claim_until(client)),
         OPERATIONAL: Batch(OPERATIONAL, cleanup_date(end)),
     }
     docs = s.scalars(select(Document).where(Document.client_id == client.id, Document.status != DELETED)
@@ -139,8 +146,8 @@ def plan(s, client: Client) -> list[Batch]:
     for doc in docs:
         if doc.kind == "contrato_assinado" or doc.storage_path in contract_files:
             code = CONTRACT
-        elif doc.kind in kinds_billed:
-            code = COMMISSION
+        elif doc.kind in kinds_billed or doc.created_at > client.terminated_at:
+            code = COMMISSION  # o que chega depois do encerramento é medição ou contestação de fatura (cl. 11.3)
         elif doc.kind in kinds_presented:
             code = PRESENTED
         else:

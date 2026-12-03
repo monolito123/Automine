@@ -645,11 +645,38 @@ def cmd_terminate(ctx: Ctx, rest: str) -> str:
     for ct in client_contacts(ctx.s, c):
         ct.state = "encerrado"
     audit(ctx.s, ctx.actor, "contrato_encerrado", c.id, motivo=reason[:300])
+    tail = billing.capture_tail(ctx.sv, ctx.s, c)
+    tell_client(ctx.s, c, _termination_notice(ctx, c, tail))
+    if tail:
+        billed = ("Seguem faturadas todo mês, sozinhas, até o fim da captura (cláusula 11.3): "
+                  + "; ".join(f"{o.code} até {competence_label(billing.capture_end(ctx.sv, o))}" for o in tail) + ".")
+    elif billing.collecting(ctx.sv, ctx.s, c):
+        billed = "Nenhuma economia em captura; o que já foi realizado e as faturas em aberto continuam na cobrança."
+    else:
+        billed = "Nenhuma economia em captura: não há mais faturas a emitir."
     docs = retention.plan_lines(ctx.s, c, ctx.sv.today())
-    return (f"{c.display_name} encerrado. Economias implementadas continuam faturadas até o fim da captura "
-            "(cláusula 11) — use /fatura quando houver realização."
+    return (f"{c.display_name} encerrado e avisado pelo WhatsApp. {billed}"
             + ("\n\n*Documentos (cláusula 9.5)*\n" + "\n".join(docs) + f"\nAntes de cada eliminação a equipe é avisada. "
                f"Para segurar tudo (cobrança, contestação, processo): /guardar {c.cnpj} <motivo>" if docs else ""))
+
+
+def _termination_notice(ctx: Ctx, c: Client, tail: list[Opportunity]) -> str:
+    """O que continua valendo depois do encerramento, por escrito para o cliente (cláusulas 6.3, 7.4, 9.5 e 11.3)."""
+    lines = [f"O contrato da *{c.display_name}* com a Automine foi encerrado em {fmt_date(ctx.sv.now())}."]
+    if tail:
+        lines += ["", "As comissões das economias já implementadas continuam até o fim de cada período de captura "
+                      "(cláusula 11.3):"]
+        lines += [f"• {o.code} {o.title}: até {competence_label(billing.capture_end(ctx.sv, o))}" for o in tail]
+        lines += ["", "As faturas continuam chegando por aqui. Para que a economia seja medida, e não presumida "
+                      "(cláusula 7.4), mande o extrato de cada mês."]
+    opps = ctx.s.scalars(select(Opportunity).where(Opportunity.client_id == c.id, Opportunity.notified_at.is_not(None),
+                                                   Opportunity.status != OpportunityStatus.IMPLEMENTED))
+    if any(o.status != OpportunityStatus.DISCARDED or (o.evidence or {}).get("recusa") for o in opps):
+        lines += ["", f"Economias que apresentamos e que forem implementadas até {fmt_date(retention.claim_until(c))} "
+                      "também geram comissão, mesmo as recusadas (cláusulas 6.3 e 11.3)."]
+    lines += ["", "Seus documentos: apagamos as cópias em até 30 dias e guardamos só o que comprova as comissões "
+                  "(cláusula 9.5). Para falar com a equipe, responda *especialista*."]
+    return "\n".join(lines)
 
 
 def cmd_guard(ctx: Ctx, rest: str) -> str:
@@ -1068,13 +1095,19 @@ def cmd_implemented(ctx: Ctx, rest: str) -> str:
         raise AdminError(f"{opp.code} já está {opp_status_label(opp)}.")
     start = _comp(args[0]) if args else None
     start = start or _capture_default(ctx)
+    client = ctx.s.get(Client, opp.client_id)
+    if client.status == ClientStatus.TERMINATED:  # cláusulas 6.3 e 11.3-b: apresentada antes, implementada em 12 meses
+        until = retention.claim_until(client)
+        if not opp.notified_at or start > competence_of(until):
+            raise AdminError(f"{client.display_name} está encerrado desde {fmt_date(retention.ended_on(client))}: só gera "
+                             f"comissão a economia apresentada antes do encerramento e implementada até {fmt_date(until)} "
+                             "(cláusulas 6.3 e 11.3).")
     if opp.status != OpportunityStatus.APPROVED:  # implementar sem aprovação expressa = aprovação pela execução
         opp.approved_at = ctx.sv.now()
         opp.evidence = {**(opp.evidence or {}), "aprovacao": {"forma": "implementação", "por": ctx.actor,
                                                               "em": ctx.sv.now().isoformat()}}
     opp.status, opp.implemented_at = OpportunityStatus.IMPLEMENTED, ctx.sv.now()
     opp.evidence = {**(opp.evidence or {}), "captura_inicio": start}
-    client = ctx.s.get(Client, opp.client_id)
     audit(ctx.s, ctx.actor, "oportunidade_implementada", client.id, "opportunity", opp.code, captura_inicio=start)
     drop_alternatives(ctx.s, client, opp, ctx.actor)
     msg = [f"🎉 *Economia implementada:* {opp.code} — {opp.title}"]

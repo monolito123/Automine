@@ -2,7 +2,8 @@
 
 - número de administrador (ou a conversa "comigo" do número do robô) → comandos (``admin``);
 - sem empresa ou em cadastro → ``onboarding``; contrato enviado → ``contract_flow``;
-- cliente ativo ou suspenso → ``client_flow``; contrato encerrado → aviso e encaminhamento à equipe.
+- cliente ativo ou suspenso → ``client_flow``; contrato encerrado → faturas e medição enquanto houver comissão a
+  cobrar (cláusula 11.3), depois só o aviso e o encaminhamento à equipe.
 
 Quando alguém da equipe responde pelo próprio celular, o robô fica em silêncio naquela conversa por
 ``HUMAN_PAUSE_MINUTES`` (documentos recebidos nesse intervalo continuam sendo guardados e lidos).
@@ -15,8 +16,8 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from ..models import Client, ClientStatus, Contact, MessageLog
-from ..util import normalize, only_digits
-from . import admin, client_flow, contract_flow, onboarding, texts
+from ..util import only_digits
+from . import admin, billing, client_flow, contract_flow, onboarding, texts
 from .common import get_or_create_contact, notify_admin, say
 from .context import Inbound, Services
 
@@ -88,6 +89,9 @@ def route(sv: Services, s, ev: Inbound) -> None:
     if contact.human_pause_until and contact.human_pause_until > sv.now():
         if ev.has_file and client is not None and client.status in (ClientStatus.ACTIVE, ClientStatus.LOCKED):
             client_flow.receive_files(sv, s, ev, contact, client, quiet=True)
+        elif ev.has_file and client is not None and client.status == ClientStatus.TERMINATED and \
+                billing.collecting(sv, s, client):
+            client_flow.receive_terminated_files(sv, s, ev, contact, client, quiet=True)
         return
     if ev.type == "audio":
         say(s, contact.wa_id, texts.AUDIO)
@@ -108,9 +112,4 @@ def route(sv: Services, s, ev: Inbound) -> None:
             contact.state = "ativo"
         client_flow.handle(sv, s, ev, contact, client)
     else:  # encerrado
-        if any(w in normalize(ev.body) for w in ("especialista", "atendente", "retomar", "voltar", "humano")):
-            notify_admin(sv, s, "pedido_especialista", f"{contact.name or contact.profile_name or contact.wa_id} "
-                         f"({contact.wa_id}) quer falar sobre o contrato encerrado.", client=client, urgent=True)
-            say(s, contact.wa_id, texts.ASK_SPECIALIST)
-        else:
-            say(s, contact.wa_id, texts.TERMINATED)
+        client_flow.handle_terminated(sv, s, ev, contact, client)

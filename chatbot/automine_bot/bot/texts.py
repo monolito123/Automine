@@ -94,6 +94,15 @@ ERROR = "Tive um problema para processar sua mensagem e já avisei a equipe. Pod
 PAUSED_NOTE = "A equipe está falando com você por aqui; volto a responder automaticamente mais tarde."
 TERMINATED = "O contrato desta empresa com a Automine está encerrado. Para retomar, responda *especialista*."
 
+TERMINATED_COLLECTING = (
+    "O contrato desta empresa com a Automine está encerrado. As comissões das economias já implementadas continuam "
+    "até o fim de cada período de captura (cláusula 11.3), e as faturas chegam por aqui.\n\n"
+    "Responda:\n*FATURAS* para ver as faturas\n*PIX* para pagar\n*CONTESTO* e o motivo para contestar uma fatura\n"
+    "*DETALHES OP-n* para ver a conta de uma economia\n*CONTRATO* para receber o contrato\n"
+    "*ESPECIALISTA* para falar com a equipe\n\n"
+    "Pode mandar por aqui o extrato de cada mês: com ele, a economia é medida, e não presumida (cláusula 7.4)."
+)
+
 
 def diagnosis_checklist(regime: str) -> str:
     lines = ["*Diagnóstico inicial* — envie o que tiver (quanto mais, mais economia eu encontro):"]

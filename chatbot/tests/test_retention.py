@@ -32,13 +32,14 @@ def make_client(h: Harness, status: str = ClientStatus.ACTIVE) -> int:
         return client.id
 
 
-def add_doc(h: Harness, client_id: int, kind: str, competence: str = "2026-10") -> int:
+def add_doc(h: Harness, client_id: int, kind: str, competence: str = "2026-10", received: datetime | None = None) -> int:
     data = f"{kind} {competence} {datetime.now().timestamp()}".encode()
     path, digest = h.sv.storage.put(data, "docs")
     with h.sv.db.session() as s:
         doc = Document(client_id=client_id, kind=kind, competence=competence, filename=f"{kind}-joao-silva.pdf",
                        mime="application/pdf", size=len(data), sha256=digest, storage_path=path, status="processado",
-                       extracted={"valor": 123.45}, summary=f"{kind} lido", source="teste")
+                       extracted={"valor": 123.45}, summary=f"{kind} lido", source="teste",
+                       created_at=received or h.now - timedelta(days=20))  # antes do encerramento (relógio do harness)
         s.add(doc)
         s.flush()
         return doc.id
@@ -69,9 +70,12 @@ def business_day_on_or_before(d: date) -> date:
 
 @pytest.fixture
 def scenario(h):
-    """Cliente com economia implementada nas maquininhas, economia apresentada na energia e nada nos bancos."""
+    """Cliente com economia aprovada nas maquininhas, economia apresentada na energia e nada nos bancos.
+
+    Aprovada e não implementada: sem captura, não há fatura depois do encerramento (essa parte está em
+    test_after_termination.py) e o prazo das provas de comissão conta do término."""
     cid = make_client(h)
-    add_opp(h, cid, "pagamentos", OpportunityStatus.IMPLEMENTED)
+    add_opp(h, cid, "pagamentos", OpportunityStatus.APPROVED)
     add_opp(h, cid, "energia", OpportunityStatus.ESTIMATED)  # apresentada, não aprovada
     add_opp(h, cid, "bancos", OpportunityStatus.ESTIMATED, notified=False)  # nunca chegou ao cliente
     ids = {kind: add_doc(h, cid, kind) for kind in ("contrato_assinado", "extrato_maquininha", "taxas_contratadas",
@@ -205,7 +209,7 @@ def test_client_terminated_before_the_rule_gets_a_notice_first(h):
     cid = make_client(h, ClientStatus.TERMINATED)
     with h.sv.db.session() as s:
         s.get(Client, cid).terminated_at = datetime(2026, 9, 1, 15, 0)
-    old = add_doc(h, cid, "extrato_bancario")
+    old = add_doc(h, cid, "extrato_bancario", received=datetime(2026, 8, 3, 15, 0))
     h.tick()  # 02/12/2026: o prazo de 30 dias já passou, mas a equipe ainda não foi avisada
     assert doc(h, old).status == "processado"
     assert "Em 09/12/2026 saem 1 documento (cópias operacionais)" in texts_to(h.outbox(), ADMIN)

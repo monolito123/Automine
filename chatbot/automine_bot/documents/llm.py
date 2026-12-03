@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 
 from ..config import Settings
 from ..models import LLMUsage
+from . import tables
 from ..timeutil import LOCAL_TZ, local_now, utcnow
 
 log = logging.getLogger(__name__)
@@ -31,9 +32,12 @@ Bucket = Literal["debito", "credito_vista", "credito_2a6", "credito_7a12", "pix"
 
 
 class Modalidade(BaseModel):
-    modalidade: Bucket
+    modalidade: Literal["debito", "credito_vista", "credito_2a6", "credito_7a12", "pix", "voucher", "boleto"]
     valor_bruto: float
     taxa_cobrada: float = Field(description="valor em R$ descontado pela adquirente")
+    canal: Literal["presencial", "online"] = Field(
+        "presencial", description="presencial: maquininha/POS; online: link de pagamento, loja virtual, checkout, boleto")
+    quantidade: int | None = Field(None, description="número de vendas ou de boletos pagos, se o documento informar")
 
 
 class Taxa(BaseModel):
@@ -100,13 +104,22 @@ def _to_extracted(r: LeituraDocumento) -> dict:
         return {"banco": r.empresa_emissora or "Banco", "months": 1, "tarifas": r.tarifas_bancarias or 0.0,
                 "juros": r.juros_bancarios or 0.0, "itens": {}}
     if k == "extrato_maquininha":
-        mods: dict = {}
+        brand = tables.detect_brand(r.empresa_emissora or "", tables.ACQUIRERS) or r.empresa_emissora
+        parts: dict[str, dict] = {}
         for m in r.vendas_por_modalidade:
-            slot = mods.setdefault(m.modalidade, {"bruto": 0.0, "taxa": 0.0, "qtd": 0})
+            channel = "online" if m.modalidade == "boleto" or brand in tables.ONLINE_ONLY else m.canal
+            part = parts.setdefault(channel, {"adquirente": tables.channel_name(brand, channel), "canal": channel,
+                                              "months": 1, "modalidades": {}, "antecipacao": 0.0, "aluguel": 0.0})
+            slot = part["modalidades"].setdefault(m.modalidade, {"bruto": 0.0, "taxa": 0.0, "qtd": 0})
             slot["bruto"] += m.valor_bruto
             slot["taxa"] += m.taxa_cobrada
-        return {"adquirente": r.empresa_emissora or "Maquininha", "months": 1, "modalidades": mods,
-                "antecipacao": 0.0, "aluguel": 0.0}
+            slot["qtd"] += m.quantidade or 0
+        main = parts.get("presencial") or parts.get("online") or {
+            "adquirente": tables.channel_name(brand, "presencial"), "canal": "presencial", "months": 1, "modalidades": {},
+            "antecipacao": 0.0, "aluguel": 0.0}
+        if "presencial" in parts and "online" in parts:
+            main["online"] = parts["online"]
+        return main
     if k == "taxas_contratadas":
         return {"adquirente": r.empresa_emissora or "Maquininha",
                 "taxas": {t.modalidade: t.taxa_percentual for t in r.taxas_contratadas}}

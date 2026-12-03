@@ -21,7 +21,8 @@ from .suppliers import product_key, unit_key
 
 CREDIT = ("credito_vista", "credito_2a6", "credito_7a12")
 ORDER = ("debito", "credito_vista", "credito_2a6", "credito_7a12", "voucher", "pix")
-MEASURABLE = ("mdr", "troca_maquininha", "aluguel_pos", "antecipacao", "preco_compra", "benchmark_compra", "tarifas")
+MEASURABLE = ("mdr", "troca_maquininha", "aluguel_pos", "antecipacao", "boleto", "preco_compra", "benchmark_compra",
+              "tarifas")
 MAX_LINES = 8
 
 
@@ -168,6 +169,17 @@ def measure(kind: str, baseline: dict, evidence: dict, month: dict) -> Measured 
         total = credit * (baseline["antecipacao_pct"] - now) / 100
         return _done(total, [f"Antecipação: {pct(baseline['antecipacao_pct'])} → {pct(now)} das vendas no crédito "
                              f"({brl(credit)}) = {brl(total)}"], f"extrato da {found[0]}")
+    if kind == "boleto":
+        found = _find(acquirers, baseline.get("adquirente"))
+        if found is None or not baseline.get("custo_boleto"):
+            return None
+        slot = (found[1].get("modalidades") or {}).get("boleto") or {}
+        paid = slot.get("qtd") or 0
+        if paid <= 0:
+            return None  # nenhum boleto pago por ali no mês (pode ter passado a emitir em outro lugar): vale a presunção
+        before, now = baseline["custo_boleto"], (slot.get("taxa") or 0.0) / paid
+        total = paid * (before - now)
+        return _done(total, [f"Boletos pagos: {paid} × ({brl(before)} → {brl(now)}) = {brl(total)}"], f"extrato da {found[0]}")
     if kind in ("preco_compra", "benchmark_compra"):
         return _purchases(baseline, month.get("purchases") or []) if month.get("purchases") else None
     if kind == "tarifas":

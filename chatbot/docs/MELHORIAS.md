@@ -6,7 +6,7 @@ Em ordem de impacto para a Automine (comissão por êxito: mais economia comprov
 
 1. **Advogado revisar o contrato v2**, principalmente para MEIs e microempresas que possam ser tratados como consumidores ([CONTRATO.md](CONTRATO.md#pontos-para-revisar-com-o-advogado-antes-de-usar)).
 2. **Número dedicado ao robô**, aquecido por 2 a 3 semanas ([WHATSAPP-SEM-API.md](WHATSAPP-SEM-API.md)).
-3. **Valores de referência com números reais** (`/ref`): taxas que a equipe consegue com Stone, Cielo, Rede, PagBank e outras, e descontos de energia e telefonia. São a base das estimativas imediatas.
+3. **Valores de referência com números reais** (`/ref`): taxas que a equipe consegue com Stone, Cielo, Rede, PagBank e outras, as de gateway online (`taxa_alvo_online.*`) e a tarifa por boleto (`bancos.custo_boleto`), e descontos de energia e telefonia. São a base das estimativas imediatas.
 4. **Piloto com 3 a 5 clientes conhecidos**, com a equipe acompanhando as conversas pelo celular do robô.
 
 ## Mais economia encontrada
@@ -29,12 +29,15 @@ Em ordem de impacto para a Automine (comissão por êxito: mais economia comprov
 14. **PostgreSQL** quando passar de algumas centenas de clientes ativos ou quando houver mais de uma máquina: basta definir `DATABASE_URL`.
 15. **Painel web somente leitura** para os sócios (economias, comissões, inadimplência). Hoje tudo é consultado pelo WhatsApp (`/status`, `/ops`, `/resumo`).
 16. **Mais ofertas na vitrine de maquininhas:** cadastrar em `automine_bot/data/ofertas.json` outras tabelas públicas (PagBank, Ton, SumUp, Stone…), sempre com o link da tabela oficial e a data da conferência. Cada oferta a mais aumenta a chance de uma economia imediata, sem negociação.
+17. **Vitrine de gateways online:** hoje a venda online só tem o caminho da negociação. Com tabelas públicas de gateways (Asaas, Pagar.me, Mercado Pago Checkout, PagBank…) no mesmo formato da vitrine, mais um campo de canal, o cliente que vende por link ou loja virtual também ganharia a opção de trocar sozinho, com economia imediata. Atenção ao prazo de recebimento, que varia muito entre gateways.
 
 ## Limitações conhecidas (para corrigir)
 
 - **Comparação de preços defasada:** os preços de outras empresas são os da última análise de cada uma, refeita quando ela manda documentos (em geral uma vez por mês).
 - **Medição de compras só para o mesmo produto:** se o cliente trocou para outra marca mais barata por indicação da Automine, a economia não é medida nas notas; vale a presumida ou um `/realizado` da equipe.
 - **Histórico de mensagens sem prazo:** o texto das conversas (`message_log`) e das mensagens enviadas (`outbox`) de clientes ativos e encerrados fica no banco sem data para sair, inclusive o CPF digitado no cadastro. Os cadastros parados e os pedidos de `APAGAR` já limpam o histórico daquele número. Correção: pôr no Anexo IV um prazo para o histórico (por exemplo, o do contrato mais 5 anos para clientes) e apagar o texto depois dele, mantendo só o registro de envio.
+- **Boleto medido só no mesmo gateway:** se o cliente passou a emitir boletos por outro banco ou gateway, a economia não é medida (o extrato do novo emissor teria de ser ligado à economia); vale a presumida ou um `/realizado` da equipe. O mesmo vale para a venda online que mudou de gateway depois da negociação.
+- **Extratos lidos antes da separação por canal:** o que já estava no banco continua como uma adquirente só, com maquininha e venda online juntas. Para separar, peça o extrato de novo ao cliente.
 - **Pedidos LGPD depois do contrato assinado:** antes de assinar, `APAGAR` apaga tudo na hora. Depois, um pedido de acesso ou de eliminação (art. 18) chega como conversa comum: o robô não o reconhece nem avisa a equipe com prazo. Correção: reconhecer o pedido, avisar a equipe com urgência e responder com o que a cláusula 9.5 obriga a guardar.
 
 ## Observações sobre o que já existe

@@ -8,6 +8,12 @@ adquirente desconta. Para cada maquininha há dois caminhos, e o cliente escolhe
 - **trocar sozinho** pela oferta pública mais barata para o volume dele (``offers.py``): economia imediata.
 
 As economias dos dois caminhos levam ``evidence["exclusivo"]`` com o mesmo grupo: aprovar uma descarta a outra.
+
+Venda online (link de pagamento, loja virtual, checkout) é outro mercado: não vira maquininha, e as taxas-alvo são as
+de gateway (``taxa_alvo_online``). Por isso o extrato chega separado por canal (``acq["canal"]``), e a troca por
+maquininha só é sugerida para a parte presencial. Um resumo em PDF que mistura os dois canais (``acq["misto"]``) também
+fica sem a troca: não dá para saber quanto do volume é de maquininha. Boleto tem tarifa fixa por boleto pago, comparada
+com ``bancos.custo_boleto``.
 """
 from __future__ import annotations
 
@@ -95,13 +101,52 @@ def _switch_finding(name: str, slug: str, acq: dict, ranked: list[offer_math.Com
                         "A equipe passa o contato para você contratar.")),
         monthly=round(best.saving, 2), confidence="media", immediate=True, requires_human=False,
         calculation=calc, actions=actions,
-        baseline={"taxas": {b: round(v, 4) for b, v in effective_rates(acq.get("modalidades") or {}).items()},
+        baseline={"taxas": {b: round(v, 4) for b, v in effective_rates(acq.get("modalidades") or {}).items()
+                            if b in BUCKETS},
                   "adquirente": name, "custo_mensal": round(best.current_cost, 2),
                   "antecipacao_pct": round(anticipation_share(acq), 4),
                   "aluguel_mensal": round(offer_math.monthly_rent(acq), 2)},
         evidence={"exclusivo": group, "caminho": "troca", "oferta": offer.id, "provedor": offer.provider,
                   "oferta_conferida_em": offer.verified_at.isoformat(), "prazo_cliente": days,
                   "alternativas": [{"oferta": c.offer.id, "economia": round(c.saving, 2)} for c in ranked[1:4]]},
+    )
+
+
+def _brand(name: str) -> str:
+    """Nome para os títulos: "Mercado Pago (online)" vira "Mercado Pago" (o título já diz que é a venda online)."""
+    return name.removesuffix(" (online)")
+
+
+def _count(value: float) -> str:
+    return f"{value:.0f}" if abs(value - round(value)) < 0.05 else f"{value:.1f}".replace(".", ",")
+
+
+def _boleto_finding(name: str, slug: str, acq: dict, months: float, refs: Refs) -> Finding | None:
+    """Tarifa por boleto pago acima da referência. O resumo em PDF não diz quantos boletos: fica de fora."""
+    slot = (acq.get("modalidades") or {}).get("boleto") or {}
+    paid, fees = slot.get("qtd") or 0, slot.get("taxa") or 0.0
+    if paid <= 0 or fees <= 0:
+        return None
+    unit, target = fees / paid, refs("bancos.custo_boleto")
+    count = paid / months
+    saving = count * (unit - target)
+    if unit - target < 0.30 or saving < 10:
+        return None
+    brand = _brand(name)
+    where = "" if brand == "Gateway online" else f" ({brand})"
+    return Finding(
+        front="pagamentos", kind="boleto", key=f"pagamentos:boleto:{slug}", title=f"Pagar menos por boleto{where}",
+        description=(f"Você paga {brl(unit)} por boleto recebido. Bancos digitais e gateways cobram a partir de "
+                     f"{brl(target)}: dá para negociar a tarifa ou emitir por outro lugar, sem mudar nada para quem paga."),
+        monthly=round(saving, 2), confidence="media", immediate=True, requires_human=True,
+        calculation=[f"Boletos pagos: {_count(count)}/mês ({brl(slot.get('bruto', 0.0) / months)}/mês){_period(acq)}",
+                     f"Tarifa de hoje: {brl(fees)} ÷ {paid} boletos = {brl(unit)} por boleto",
+                     f"Referência: {brl(target)} por boleto",
+                     f"{_count(count)} boletos/mês × ({brl(unit)} − {brl(target)}) = {brl(saving)}/mês"],
+        actions=[f"Equipe Automine negocia a tarifa do boleto{' com o ' + brand if where else ''} e cota bancos e "
+                 "gateways mais baratos",
+                 "Oferecer PIX junto com o boleto (QR Code no boleto ou no link): custa menos e o dinheiro cai na hora"],
+        baseline={"custo_boleto": round(unit, 4), "adquirente": name, "boletos_mes": round(count, 2)},
     )
 
 
@@ -116,22 +161,25 @@ def _period(acq: dict) -> str:
 def analyze(profile: dict, refs: Refs) -> list[Finding]:
     out: list[Finding] = []
     payments = profile.get("payments") or {}
-    targets = {b: refs.get("taxa_alvo", b) for b in BUCKETS}
+    targets_by_channel = {"presencial": {b: refs.get("taxa_alvo", b) for b in BUCKETS},
+                          "online": {b: refs.get("taxa_alvo_online", b) for b in BUCKETS}}
     margin = refs("pagamentos.margem_minima")
     offers = profile.get("offers") or []
     for name, acq in (payments.get("acquirers") or {}).items():
+        online = acq.get("canal") == "online"
+        targets = targets_by_channel["online" if online else "presencial"]
         months = offer_math.months_of(acq)
         mods = acq.get("modalidades") or {}
-        eff = effective_rates(mods)
+        eff = {b: r for b, r in effective_rates(mods).items() if b in BUCKETS}  # boleto: tarifa fixa, à parte
         contracted = (payments.get("contracted") or {}).get(name) or {}
         slug = name.lower().replace(" ", "_")[:30]
         group = f"maquininha:{slug}"
         negotiate = {"exclusivo": group, "caminho": "negociacao"}
 
-        # 0) Trocar sozinho pela oferta pública mais barata para o volume do cliente
+        # 0) Trocar sozinho pela oferta pública de maquininha mais barata para o volume do cliente (só venda presencial)
         switch = None
         other_share = refs("pagamentos.outras_bandeiras") / 100
-        if offers:
+        if offers and not online and not acq.get("misto"):
             days, how = offer_math.settlement_days(acq, payments.get("prazo_recebimento"))
             ranked = offer_math.rank(acq, offers, other_share, days)
             if ranked and ranked[0].saving >= max(refs("pagamentos.troca_minima"), 0.03 * ranked[0].current_cost):
@@ -162,17 +210,26 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
         saving, lines = compare_rates(mods, months, base, reneg)
         negotiated = saving >= 1
         if negotiated:
-            volume = sum(v.get("bruto", 0) for v in mods.values()) / months
+            volume = sum(v.get("bruto", 0) for b, v in mods.items() if b in BUCKETS) / months
+            if online:
+                brand = _brand(name)
+                title = "Reduzir as taxas das vendas online" + ("" if brand == "Gateway online" else f" ({brand})")
+                description = (f"Você recebe {brl(volume)}/mês online (link de pagamento, loja virtual) e paga taxas acima "
+                               "do que empresas do seu porte conseguem nos gateways. Negociamos com o seu e cotamos "
+                               "outros.")
+                actions = ["Equipe Automine negocia a taxa com o gateway atual e cota gateways concorrentes",
+                           "Você aprova a melhor proposta por aqui; dá para usar os dois gateways durante a mudança"]
+            else:
+                title = f"Reduzir as taxas da maquininha ({name})"
+                description = (f"Você movimenta {brl(volume)}/mês e paga taxas acima do que empresas do seu porte "
+                               "conseguem. Negociamos com a sua adquirente e com as concorrentes.")
+                actions = ["Equipe Automine negocia a taxa atual e cota adquirentes concorrentes",
+                           "Você aprova a melhor proposta por aqui; a troca não precisa parar suas vendas"]
             out.append(Finding(
-                front="pagamentos", kind="mdr", key=f"pagamentos:mdr:{slug}",
-                title=f"Reduzir as taxas da maquininha ({name})",
-                description=f"Você movimenta {brl(volume)}/mês e paga taxas acima do que empresas do seu porte "
-                            "conseguem. Negociamos com a sua adquirente e com as concorrentes.",
+                front="pagamentos", kind="mdr", key=f"pagamentos:mdr:{slug}", title=title, description=description,
                 monthly=round(saving, 2), confidence="media", immediate=True, requires_human=True,
                 calculation=lines, baseline={"taxas": {b: round(v, 4) for b, v in base.items()}, "adquirente": name},
-                evidence=dict(negotiate),
-                actions=["Equipe Automine negocia a taxa atual e cota adquirentes concorrentes",
-                         "Você aprova a melhor proposta por aqui; a troca não precisa parar suas vendas"],
+                evidence=dict(negotiate), actions=actions,
             ))
 
         # 3) Aluguel de maquininhas
@@ -240,11 +297,24 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
                                 "está naquela economia")
                 calc.append(f"Se {pct(shift * 100, 0)} migrar para PIX a {pct(targets['pix'])}: "
                             f"{brl(card_volume * shift)}/mês × ({pct(rate)} − {pct(targets['pix'])}) = {brl(pix_saving)}/mês")
+                if online:
+                    title, description = ("Levar parte das vendas online para o PIX",
+                                          "PIX em destaque no link de pagamento e no checkout, com um pequeno desconto, "
+                                          "troca taxa de cartão por taxa de PIX.")
+                    actions = ["Deixar o PIX como primeira opção no link de pagamento e no checkout",
+                               "Oferecer pequeno desconto à vista no PIX"]
+                else:
+                    title, description = ("Levar parte das vendas no cartão para o PIX",
+                                          "Um pequeno incentivo no PIX (ou PIX na própria maquininha) troca taxa de cartão "
+                                          "por taxa quase zero.")
+                    actions = ["Exibir QR Code PIX no caixa", "Oferecer pequeno desconto à vista no PIX"]
                 out.append(Finding(
-                    front="pagamentos", kind="pix", key=f"pagamentos:pix:{slug}",
-                    title="Levar parte das vendas no cartão para o PIX",
-                    description="Um pequeno incentivo no PIX (ou PIX na própria maquininha) troca taxa de cartão por taxa quase zero.",
-                    monthly=round(pix_saving, 2), confidence="baixa", immediate=True, calculation=calc,
-                    actions=["Exibir QR Code PIX no caixa", "Oferecer pequeno desconto à vista no PIX"],
+                    front="pagamentos", kind="pix", key=f"pagamentos:pix:{slug}", title=title, description=description,
+                    monthly=round(pix_saving, 2), confidence="baixa", immediate=True, calculation=calc, actions=actions,
                 ))
+
+        # 6) Tarifa por boleto pago
+        boleto = _boleto_finding(name, slug, acq, months, refs)
+        if boleto is not None:
+            out.append(boleto)
     return [f for f in out if f.relevant]

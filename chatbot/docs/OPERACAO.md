@@ -36,7 +36,7 @@ cadastro (CNPJ, representante) → contrato PDF → assinatura gov.br → acesso
 | **Implementada** | robô | Todo mês **mede** a economia com os documentos do mês ([regras abaixo](#economia-medida-nos-documentos-cláusula-73)); sem documento que meça, lança a economia presumida (cláusula 7.4). Inclui na fatura durante 24 meses (`CAPTURE_MONTHS`). Para registrar um valor apurado de outro jeito, use `/realizado OP-12 910,50 2027-03`: o robô nunca muda o que a equipe lançou |
 | **Descartada** | equipe | `/descartar OP-12 motivo` |
 
-Para ajustar as taxas-alvo de maquininha e outros valores de referência das estimativas (com base nas propostas reais que a equipe consegue), use `/ref`. Exemplo: `/ref taxa_alvo.debito 0,99 proposta Stone jan/27`.
+Para ajustar as taxas-alvo de maquininha e outros valores de referência das estimativas (com base nas propostas reais que a equipe consegue), use `/ref`. Exemplo: `/ref taxa_alvo.debito 0,99 proposta Stone jan/27`. As taxas-alvo de gateway online ficam em `taxa_alvo_online.*`, e a tarifa de referência por boleto em `bancos.custo_boleto`.
 
 ## Maquininhas: trocar ou negociar
 
@@ -55,6 +55,17 @@ O cliente escolhe. Aprovar um caminho descarta o outro, e os totais contam só o
 - Elo, Amex e Hipercard custam mais: entram com a parcela de referência dessas bandeiras nas vendas (`/ref pagamentos.outras_bandeiras`, 10%).
 - Cada tabela vale **120 dias** depois de conferida (`/ref pagamentos.validade_ofertas`). O robô avisa 7 dias antes. Vencida, a oferta sai das comparações até alguém conferir o site do provedor e mandar `/oferta <id> ok`. Se as taxas mudaram, atualize o `ofertas.json` (com a nova data em `verificado_em`) e reinicie o robô.
 - Uma condição que a equipe conseguiu também pode entrar na vitrine: `/oferta nova …`. Para o cliente, ela aparece como "proposta que a Automine obteve", e a equipe passa o contato para ele contratar.
+
+### Vendas online e boleto
+
+Venda por link de pagamento, loja virtual ou checkout não vira maquininha: o custo e a solução são outros. Por isso o robô separa o extrato por canal:
+
+- **Como ele sabe o canal:** pela coluna de canal (canal de venda, meio de captura, origem) ou pelo que a linha diz ("Point", "maquininha", "TEF" contra "link de pagamento", "checkout", "e-commerce", "boleto"). Linha sem indicação ("Crédito", "Débito") conta como maquininha, a não ser que a maioria das vendas do arquivo seja online (relatório do checkout) ou, quando nenhuma linha diz nada, o nome do arquivo ou a legenda digam que é venda online. Menos de 3 vendas num canal é engano de rótulo e fica no outro. Gateways que só vendem online (Asaas, Pagar.me, Iugu, Stripe, PayPal, Vindi, Ebanx, Appmax, Yampi, Moip, Zoop, PagHiper, Efí) são online por inteiro.
+- **Duas adquirentes no mesmo arquivo:** a parte online de quem também tem maquininha aparece como outra adquirente, por exemplo "Mercado Pago (online)". Cada parte tem as suas economias e é medida separada. Use o nome completo em `/taxas`, por exemplo `/taxas <cliente> Mercado Pago (online) vista=3,99`.
+- **Sem troca por maquininha:** a parte online nunca entra na vitrine. A economia vem da negociação com o gateway (`/proposta`), estimada contra as taxas-alvo de gateway (`/ref taxa_alvo_online.credito_vista`, 3,69%; débito 1,99%; 2 a 6x 4,29%; 7 a 12x 4,79%; PIX 0,99%), mais altas que as de maquininha porque venda sem cartão presente custa mais. Ajuste com as propostas reais que a equipe conseguir.
+- **PIX no checkout:** a mesma conta do PIX da maquininha, com a taxa-alvo de PIX online.
+- **Boleto:** tarifa fixa por boleto pago. O robô divide a tarifa pelos boletos pagos (vencidos e não pagos ficam fora) e compara com `/ref bancos.custo_boleto` (R$ 1,50). Aponta a economia a partir de R$ 0,30 por boleto e R$ 10/mês. Depois de negociar: `/proposta OP-n boleto=1,79`.
+- **Resumo em PDF** que mistura maquininha e venda online não dá para separar: o robô negocia, mas não sugere troca. No `/ofertas <cliente>`, a equipe vê o aviso para pedir o extrato em planilha. O resumo também não diz quantos boletos foram pagos, então a economia de boleto só sai do extrato em planilha.
 
 ## Preços de compra comparados entre clientes
 
@@ -76,6 +87,7 @@ Depois de implementada, cada economia é **medida** com os documentos do mês: a
 | Taxa negociada com a maquininha atual | extrato da mesma maquininha | (taxa antes − taxa do mês) × vendas do mês, modalidade por modalidade |
 | Troca de maquininha | extrato da maquininha nova | o mesmo, mais a antecipação e o aluguel que deixaram de ser pagos |
 | Aluguel ou antecipação | extrato da maquininha | valor antes − valor do mês |
+| Tarifa de boleto | extrato do mesmo gateway | (tarifa antes − tarifa do mês por boleto) × boletos pagos no mês. Sem boleto pago ali no mês (passou a emitir em outro lugar), vale a presunção |
 | Preço de compra (melhor preço próprio ou comparação entre clientes) | XML das notas de compra do mês | (preço antes − preço pago) × quantidade, só para o mesmo produto e unidade |
 | Tarifas bancárias | extrato do mesmo banco | tarifas antes − tarifas do mês |
 
@@ -92,8 +104,8 @@ Depois de implementada, cada economia é **medida** com os documentos do mês: a
 
 - extratos do PGDAS-D e guias DAS pagas: últimos 12 meses
 - resumo da folha e pró-labore: 12 meses
-- extratos da maquininha: 3 meses
-- contrato ou tela de taxas da maquininha
+- extratos da maquininha e do gateway online (link de pagamento, loja virtual, boleto): 3 meses
+- contrato ou tela de taxas da maquininha ou do gateway
 - XML das notas de compra: 3 meses
 - contas de energia: 12
 - contas de água: 6
@@ -189,7 +201,7 @@ Quem começa o cadastro informa CNPJ, nome, CPF e e-mail e recebe um contrato co
 | `/ops [cliente\|OP-n] [validacao\|estimadas\|validadas\|aprovadas\|implementadas\|descartadas]` | economias |
 | `/reanalisar <cliente>` | refazer a análise |
 | `/validar OP-n [mensal] [pontual] [nota]` | registrar o valor negociado |
-| `/proposta OP-n debito=… vista=… 2a6=… 7a12=… [aluguel=…] [antecipacao=…]` | proposta de maquininha: calcula a economia com o volume real |
+| `/proposta OP-n debito=… vista=… 2a6=… 7a12=… [aluguel=…] [antecipacao=…] [boleto=…]` | proposta de maquininha ou gateway: calcula a economia com o volume real (boleto em R$ por boleto pago) |
 | `/taxas <cliente> <adquirente> debito=… vista=… [antecipacao=…]` | informar as taxas contratadas atuais, inclusive a de antecipação (% ao mês) |
 | `/ofertas [cliente]` · `/ofertas <cliente> prazo 0\|1\|30\|auto` | vitrine de maquininhas: o catálogo ou a comparação de um cliente; em quantos dias ele recebe hoje |
 | `/oferta <id> [ok\|on\|off]` · `/oferta nova <id> <prazo> debito=… vista=… 2a6=… 7a12=… [pix=…] <provedor>, <plano>` | ver, confirmar a tabela, ligar, desligar ou cadastrar uma oferta |

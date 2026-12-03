@@ -63,11 +63,16 @@ def summarize(kind: str, x: dict) -> str:
         return (f"NF-e {x.get('numero')} de {(x.get('emitente') or {}).get('nome') or '-'}: {brl(x.get('valor_total'))}, "
                 f"{len(x.get('itens') or [])} itens ({'venda' if x.get('tipo') == 'saida' else 'compra'})")
     if kind == "extrato_maquininha":
-        mods = x.get("modalidades") or {}
-        gross = sum(v.get("bruto", 0) for v in mods.values())
-        fees = sum(v.get("taxa", 0) for v in mods.values())
-        rate = f" (taxa média {pct(fees / gross * 100)})" if gross else ""
-        return f"Extrato {x.get('adquirente')}: vendas {brl(gross)}, taxas {brl(fees)}{rate}"
+        texts = []
+        for part in (x, x.get("online")):
+            if not part:
+                continue
+            mods = part.get("modalidades") or {}
+            gross = sum(v.get("bruto", 0) for v in mods.values())
+            fees = sum(v.get("taxa", 0) for v in mods.values())
+            rate = f" (taxa média {pct(fees / gross * 100)})" if gross else ""
+            texts.append(f"{part.get('adquirente')}: vendas {brl(gross)}, taxas {brl(fees)}{rate}")
+        return "Extrato " + "; ".join(texts)
     if kind == "taxas_contratadas":
         return f"Taxas contratadas {x.get('adquirente')}: " + ", ".join(f"{k} {pct(v)}" for k, v in (x.get("taxas") or {}).items())
     if kind == "conta_energia":

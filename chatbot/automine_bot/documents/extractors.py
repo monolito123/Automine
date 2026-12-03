@@ -51,9 +51,8 @@ def classify(text: str, filename: str = "", caption: str = "", expected: str | N
     scores: dict[str, float] = {}
     for kind, words in KEYWORDS.items():
         scores[kind] = sum(weight for word, weight in words if word in t)
-    for acq in tables.ACQUIRERS:
-        if acq in f" {t} ":
-            scores["extrato_maquininha"] += 2
+    if tables.detect_brand(t, tables.ACQUIRERS):  # uma vez só: extrato bancário cita várias (PIX recebido da Stone...)
+        scores["extrato_maquininha"] += 2
     for word, kind in CAPTION_HINTS.items():
         if re.search(rf"\b{word}\b", normalize(caption)):
             scores[kind] = scores.get(kind, 0) + 5
@@ -332,6 +331,8 @@ def extract_bank_text(text: str) -> tuple[dict, float]:
 
 
 def extract_acquirer_text(text: str) -> tuple[dict, float]:
+    """Resumo de vendas em PDF ou foto. O canal é o do documento inteiro: com maquininha e venda online misturadas
+    (``misto``), não dá para separar, e a comparação com maquininhas fica de fora."""
     mods: dict[str, dict] = {}
     for line in text.splitlines():
         values = [v for v in (parse_number(x) for x in re.findall(MONEY, line)) if v]
@@ -342,10 +343,15 @@ def extract_acquirer_text(text: str) -> tuple[dict, float]:
                 slot = mods.setdefault(bucket, {"bruto": 0.0, "taxa": 0.0, "qtd": 0})
                 slot["bruto"] += gross
                 slot["taxa"] += fee
-                slot["qtd"] += 1
+                slot["qtd"] += 0 if bucket == "boleto" else 1  # a linha do resumo não diz quantos boletos
     months = len({(m[2], m[1]) for m in re.finditer(r"\b\d{2}/(\d{2})/(\d{4})\b", text)}) or 1
-    data = {"adquirente": _detect(text, tables.ACQUIRERS) or "Maquininha", "months": months, "modalidades": mods,
+    brand = _detect(text, tables.ACQUIRERS)
+    channel = tables.text_channel(text[:20000], brand)
+    data = {"adquirente": tables.channel_name(brand, channel), "canal": "online" if channel == "online" else "presencial",
+            "months": months, "modalidades": mods,
             "antecipacao": _line_sum(text, r"antecipa"), "aluguel": _line_sum(text, r"aluguel")}
+    if channel == "misto":
+        data["misto"] = True
     return data, 0.5 if mods else 0.0
 
 

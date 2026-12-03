@@ -20,6 +20,17 @@ DEFAULTS: dict[tuple[str, str], tuple[float, str, str, str]] = {
     ("taxa_alvo", "pix"): (0.50, "%", "PIX recebido via maquininha/gateway", "referência — revisar"),
     ("taxa_alvo", "antecipacao_am"): (1.69, "% a.m.", "Antecipação de recebíveis", "referência — revisar"),
     ("taxa_alvo", "aluguel_pos"): (0.0, "R$/mês", "Aluguel por maquininha", "máquinas próprias ou isenção negociada"),
+    # Gateways online (link de pagamento, loja virtual): venda sem cartão presente custa mais que na maquininha
+    ("taxa_alvo_online", "debito"): (1.99, "%", "Gateway online: débito", "tabelas públicas de gateways — revisar"),
+    ("taxa_alvo_online", "credito_vista"): (3.69, "%", "Gateway online: crédito à vista",
+                                            "tabelas públicas de gateways — revisar"),
+    ("taxa_alvo_online", "credito_2a6"): (4.29, "%", "Gateway online: crédito parcelado 2 a 6x",
+                                          "tabelas públicas de gateways — revisar"),
+    ("taxa_alvo_online", "credito_7a12"): (4.79, "%", "Gateway online: crédito parcelado 7 a 12x",
+                                           "tabelas públicas de gateways — revisar"),
+    ("taxa_alvo_online", "voucher"): (3.50, "%", "Gateway online: vale-refeição/alimentação", "referência — revisar"),
+    ("taxa_alvo_online", "pix"): (0.99, "%", "Gateway online: PIX no link ou no checkout",
+                                  "tabelas públicas de gateways — revisar"),
     ("pagamentos", "desvio_pix"): (15.0, "%", "Parcela das vendas em cartão que costuma migrar para PIX com incentivo", "estimativa conservadora"),
     ("pagamentos", "margem_minima"): (0.15, "p.p.", "Diferença mínima de taxa para apontar renegociação", "regra interna"),
     ("pagamentos", "troca_minima"): (30.0, "R$/mês", "Economia mínima para sugerir trocar de maquininha", "regra interna"),
@@ -41,7 +52,8 @@ DEFAULTS: dict[tuple[str, str], tuple[float, str, str, str]] = {
     ("agua", "pico_consumo"): (50.0, "%", "Alta sobre a mediana que indica vazamento", "regra interna"),
     ("telecom", "custo_linha"): (49.90, "R$/linha", "Plano empresarial de referência por linha", "ofertas de mercado — revisar"),
     ("bancos", "tarifa_alvo"): (0.0, "R$/mês", "Tarifas mensais em conta PJ digital", "bancos digitais com isenção"),
-    ("bancos", "custo_boleto"): (1.50, "R$", "Custo de emissão por boleto", "referência — revisar"),
+    ("bancos", "custo_boleto"): (1.50, "R$", "Custo por boleto pago (banco digital ou gateway negociado)",
+                                 "referência — revisar"),
     # Fornecedores e estoque
     ("fornecedores", "dispersao_minima"): (3.0, "%", "Diferença mínima de preço entre compras do mesmo item", "regra interna"),
     ("fornecedores", "benchmark_minimo"): (3.0, "empresas", "Mínimo de outras empresas com o mesmo item para comparar "

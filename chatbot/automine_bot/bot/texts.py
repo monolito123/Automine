@@ -7,8 +7,8 @@ CONTRACT_PAGE = "https://automine.com.br/contrato/"
 
 WELCOME = (
     "Olá{nome}! Eu sou o assistente virtual da *Automine* 👋\n\n"
-    "Encontro economias nos custos da sua empresa — impostos, maquininha de cartão, fornecedores, energia, "
-    "telefonia e tarifas bancárias — e mostro o valor na hora, com a conta feita.\n\n"
+    "Encontro economias nos custos da sua empresa — impostos, maquininha de cartão e vendas online, fornecedores, "
+    "energia, telefonia e tarifas bancárias — e mostro o valor na hora, com a conta feita.\n\n"
     "A Automine só ganha uma comissão *sobre o que você economizar de verdade*. Sem economia, sem comissão.\n\n"
     "Para começar, me envie o *CNPJ* da empresa."
 )

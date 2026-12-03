@@ -57,7 +57,7 @@ _<cliente> = CNPJ, #id ou telefone · OP-n = código da economia_
 /ops [cliente|OP-n] [validacao|estimadas|validadas|aprovadas|implementadas|descartadas]
 /reanalisar <cliente>
 /validar OP-n [mensal] [pontual] [nota]
-/proposta OP-n debito=0,99 vista=2,49 2a6=2,99 7a12=3,49 [aluguel=0] [antecipacao=1,49] [nota]
+/proposta OP-n debito=0,99 vista=2,49 2a6=2,99 7a12=3,49 [aluguel=0] [antecipacao=1,49] [boleto=1,49] [nota]
 /taxas <cliente> <adquirente> debito=1,2 vista=2,9 … [antecipacao=1,99]
 /ofertas [cliente] — maquininhas: catálogo ou comparação do cliente
 /ofertas <cliente> prazo 0|1|30|auto — em quantos dias ele recebe hoje
@@ -78,7 +78,7 @@ RATE_KEYS = {"debito": "debito", "deb": "debito", "credito": "credito_vista", "v
              "avista": "credito_vista", "credito_vista": "credito_vista", "2a6": "credito_2a6", "credito_2a6": "credito_2a6",
              "parcelado": "credito_2a6", "7a12": "credito_7a12", "credito_7a12": "credito_7a12", "voucher": "voucher",
              "vale": "voucher", "pix": "pix"}
-EXTRA_KEYS = {"aluguel": "aluguel", "antecipacao": "antecipacao", "antecip": "antecipacao"}
+EXTRA_KEYS = {"aluguel": "aluguel", "antecipacao": "antecipacao", "antecip": "antecipacao", "boleto": "boleto"}
 OPP_FILTERS = {"validacao": (OpportunityStatus.IN_VALIDATION,), "estimadas": (OpportunityStatus.ESTIMATED,),
                "validadas": (OpportunityStatus.VALIDATED,), "aprovadas": (OpportunityStatus.APPROVED,),
                "implementadas": (OpportunityStatus.IMPLEMENTED,), "descartadas": (OpportunityStatus.DISCARDED,)}
@@ -212,7 +212,8 @@ def _parse_rates(args: list[str]) -> tuple[dict[str, float], dict[str, float], s
         elif key in EXTRA_KEYS:
             extra[EXTRA_KEYS[key]] = value
         else:
-            raise AdminError(f"Não conheço “{key}”. Use: debito, vista, 2a6, 7a12, voucher, pix, aluguel, antecipacao.")
+            raise AdminError(f"Não conheço “{key}”. Use: debito, vista, 2a6, 7a12, voucher, pix, aluguel, antecipacao, "
+                             "boleto.")
     return rates, extra, " ".join(note)
 
 
@@ -860,8 +861,9 @@ def _acquirer_of(profile: dict, opp: Opportunity) -> tuple[str, dict] | None:
 def cmd_proposal(ctx: Ctx, rest: str) -> str:
     s, sv = ctx.s, ctx.sv
     opp, args = _opp(ctx, rest)
-    if opp.front != "pagamentos" or opp.kind not in ("mdr", "aluguel_pos", "antecipacao"):
-        raise AdminError("/proposta é para taxas de maquininha (MDR, aluguel, antecipação). Para as demais: /validar.")
+    if opp.front != "pagamentos" or opp.kind not in ("mdr", "aluguel_pos", "antecipacao", "boleto"):
+        raise AdminError("/proposta é para taxas de maquininha e gateway (MDR, aluguel, antecipação, boleto). Para as "
+                         "demais: /validar.")
     rates, extra, note = _parse_rates(args)
     if not rates and not extra:
         raise AdminError("Informe as taxas da proposta, ex.: /proposta OP-12 debito=0,99 vista=2,49 2a6=2,99 aluguel=0")
@@ -909,6 +911,20 @@ def cmd_proposal(ctx: Ctx, rest: str) -> str:
             _validate(target, ctx.actor, sv.now(), saving, 0.0, note)
             target.calculation = [header, f"Antecipação {brl(cost)}/mês a {pct(rate)} a.m. → {pct(extra['antecipacao'])} a.m."
                                   f" = economia de {brl(saving)}/mês"]
+            done.append(target)
+    if "boleto" in extra:
+        target = siblings.get("boleto")
+        slot = mods.get("boleto") or {}
+        paid = slot.get("qtd") or 0
+        unit = (slot.get("taxa") or 0.0) / paid if paid else 0.0
+        if target is not None and unit > extra["boleto"]:
+            count = paid / months
+            saving = count * (unit - extra["boleto"])
+            _validate(target, ctx.actor, sv.now(), saving, 0.0, note)
+            per_month = f"{count:.1f}".replace(".", ",")
+            target.calculation = [header, f"Boleto: {brl(unit)} → {brl(extra['boleto'])} por boleto × {per_month} "
+                                  f"boletos/mês = economia de {brl(saving)}/mês"]
+            target.evidence = {**(target.evidence or {}), "proposta": {"boleto": extra["boleto"], "nota": note or None}}
             done.append(target)
     if not done:
         raise AdminError("Nada a validar com esses valores (sem economia aberta correspondente ou sem redução).")
@@ -967,6 +983,14 @@ def _client_offers_text(ctx: Ctx, client: Client) -> str:
     share = Refs(s)("pagamentos.outras_bandeiras") / 100
     lines = [f"*Maquininhas — {client.display_name}*"]
     for name, acq in acquirers.items():
+        if acq.get("canal") == "online":
+            lines.append(f"\n*{name}*: venda online (link de pagamento, loja virtual): as ofertas são de maquininha. "
+                         "A economia aqui vem da negociação com o gateway (/proposta na economia de taxas)")
+            continue
+        if acq.get("misto"):
+            lines.append(f"\n*{name}*: o resumo mistura maquininha e venda online, sem separar. Peça o extrato em planilha "
+                         "(Excel ou CSV) para comparar com as ofertas")
+            continue
         days, how = settlement_days(acq, profile["payments"].get("prazo_recebimento"))
         comps = sorted((c for c in (compare(acq, o, share) for o in profile["offers"]) if c), key=lambda c: -c.saving)
         if not comps:

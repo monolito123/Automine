@@ -205,6 +205,8 @@ def compare(acq: dict, offer: OfferSpec, other_share: float = 0.0) -> Comparison
         lines.append("PIX fica fora da conta: a oferta não informa taxa de PIX")
     if volume.get("voucher") and not offer.voucher:
         lines.append(f"Vale-refeição ({brl(volume['voucher'])}/mês) fica fora da conta e continua na solução atual")
+    if volume.get("boleto"):
+        lines.append(f"Boletos ({brl(volume['boleto'])}/mês) ficam fora da conta e continuam na solução atual")
     lines.append(f"Custo total: {brl(current)}/mês hoje → {brl(cost)}/mês = {brl(current - cost)}/mês")
     return Comparison(offer, card_volume, current, cost, lines)
 

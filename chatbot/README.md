@@ -6,7 +6,7 @@ Assistente que atende os clientes da Automine pelo WhatsApp do começo ao fim, s
 2. **Envia o contrato** em PDF, espera a **assinatura gov.br**, confere a assinatura no próprio servidor e **libera o acesso** daquele número na hora.
 3. **Pede os documentos certos** (PGDAS-D, guias, folha, extratos da maquininha, XML de notas, contas de consumo, extratos bancários), lê cada um **sem IA paga** e mostra na hora as **economias imediatas** com a memória de cálculo:
    - tributário: Fator R, segregação de receitas monofásicas e com ICMS-ST, troca de regime, guias pagas em dobro, multas por atraso;
-   - maquininhas e gateways: taxa efetiva por modalidade, cobrança acima do contratado, aluguel e antecipação, e a comparação com as tabelas públicas (InfinitePay, Mercado Pago): o cliente escolhe entre **trocar sozinho** ou deixar a equipe **negociar**;
+   - maquininhas e gateways: taxa efetiva por modalidade, cobrança acima do contratado, aluguel e antecipação, e a comparação com as tabelas públicas (InfinitePay, Mercado Pago): o cliente escolhe entre **trocar sozinho** ou deixar a equipe **negociar**. Venda online (link de pagamento, loja virtual) sai separada da maquininha, com taxas-alvo de gateway, e a tarifa de cada **boleto** pago é comparada com a referência;
    - fornecedores e estoque: mesmo produto comprado mais caro, parado no estoque, e o preço que **outras empresas clientes** pagam pelo mesmo produto (só a mediana, sem identificar ninguém);
    - energia, água, telefonia e tarifas bancárias.
 4. Manda para a **equipe validar** as economias que dependem de negociação (maquininha, fornecedor). Depois da validação, o cliente **aprova pelo WhatsApp**, ou a economia conta como aprovada pelo silêncio, nos termos do contrato.

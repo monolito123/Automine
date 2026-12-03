@@ -25,6 +25,15 @@ def _merge_modalities(target: dict, source: dict) -> None:
             slot[k] += values.get(k) or 0
 
 
+def statement_parts(x: dict) -> list[dict]:
+    """Partes de um extrato de maquininha ou gateway: vendas presenciais e online contam como adquirentes separadas
+    (``tables.parse_acquirer_statement``). Extrato lido antes da separação por canal tem uma parte só."""
+    online = x.get("online")
+    if not online:
+        return [x]
+    return [{k: v for k, v in x.items() if k != "online"}, online]
+
+
 def build_profile(session, client: Client, today: date | None = None) -> dict:
     docs = session.scalars(
         select(Document).where(Document.client_id == client.id, Document.status == "processado").order_by(Document.id)
@@ -45,6 +54,7 @@ def build_profile(session, client: Client, today: date | None = None) -> dict:
     dated: dict[tuple[str, str], list[dict]] = defaultdict(list)  # (maquininha, competência) -> pedaços do mês
     undated: dict[str, list[dict]] = defaultdict(list)  # extratos sem datas (PDF resumido, leitura por IA)
     anticipation_rate: dict[str, float] = {}  # taxa de antecipação contratada (% a.m.)
+    channels: dict[str, dict] = {}  # maquininha -> {"canal": presencial|online, "misto": bool}
     for doc in docs:
         x = doc.extracted or {}
         kind = doc.kind
@@ -71,13 +81,16 @@ def build_profile(session, client: Client, today: date | None = None) -> dict:
                 if x.get("data"):
                     purchase_months.add(x["data"][:7])
         elif kind == "extrato_maquininha":
-            name = x.get("adquirente") or "Maquininha"
-            per = _per_month(x, _received(doc))
-            if per:
-                for comp, data in per.items():
-                    dated[(name, comp)].append(_part(doc, data))
-            else:
-                undated[name].append(x)
+            for part in statement_parts(x):
+                name = part.get("adquirente") or "Maquininha"
+                seen = channels.setdefault(name, {"canal": part.get("canal") or "presencial", "misto": False})
+                seen["misto"] = seen["misto"] or bool(part.get("misto"))
+                per = _per_month(part, _received(doc))
+                if per:
+                    for comp, data in per.items():
+                        dated[(name, comp)].append(_part(doc, data))
+                else:
+                    undated[name].append(part)
         elif kind == "taxas_contratadas" and (x.get("taxas") or x.get("antecipacao_am")):
             name = x.get("adquirente") or "Maquininha"
             profile["payments"]["contracted"].setdefault(name, {}).update(x.get("taxas") or {})
@@ -103,6 +116,8 @@ def build_profile(session, client: Client, today: date | None = None) -> dict:
         profile["payments"]["contracted"].setdefault(name, {}).update(rates)
     anticipation_rate.update((client.profile or {}).get("antecipacao_contratada") or {})
     profile["payments"]["acquirers"] = _acquirers(dated, undated, anticipation_rate)
+    for name, acq in profile["payments"]["acquirers"].items():
+        acq.update(channels.get(name) or {"canal": "presencial", "misto": False})
     profile["payments"]["prazo_recebimento"] = (client.profile or {}).get("prazo_recebimento")
     profile["offers"] = offers_for_analysis(session, profile["today"]) if profile["payments"]["acquirers"] else []
     profile["peer_prices"] = price_index.peer_prices(session, client, profile["purchase_items"], profile["today"])
@@ -262,8 +277,9 @@ def build_months(session, client: Client) -> dict[str, dict]:
     for doc in docs:
         x = doc.extracted or {}
         if doc.kind == "extrato_maquininha":
-            for comp, data in (_per_month(x, _received(doc)) or {}).items():
-                parts[(comp, "acquirers", x.get("adquirente") or "Maquininha")].append(_part(doc, data))
+            for part in statement_parts(x):
+                for comp, data in (_per_month(part, _received(doc)) or {}).items():
+                    parts[(comp, "acquirers", part.get("adquirente") or "Maquininha")].append(_part(doc, data))
         elif doc.kind == "nfe" and x.get("tipo") != "saida" and x.get("data"):
             months[x["data"][:7]]["purchases"] += [{**i, "data": x["data"]} for i in x.get("itens") or []]
         elif doc.kind == "extrato_bancario":

@@ -12,6 +12,7 @@ A equipe fala com o robô pelo WhatsApp, a partir dos números em `ADMIN_NUMBERS
 - **Medição divergente:** chegou um documento que dá outro valor para um mês já faturado ou lançado pela equipe. O robô não muda nada sozinho; avisa uma vez.
 - **Tabela de maquininha a conferir:** 7 dias antes de a tabela de uma oferta vencer e no dia do vencimento.
 - **Documentos de cliente encerrado:** 7 dias antes de cada eliminação da cláusula 9.5 (veja [abaixo](#documentos-depois-do-encerramento-cláusula-95)).
+- **Cadastro parado:** 7 dias antes de apagar os dados de quem começou o cadastro e não assinou (veja [abaixo](#cadastros-que-não-chegam-ao-contrato)). Também quando a pessoa pede para apagar.
 - **Erros:** qualquer falha numa conversa gera aviso com o número do cliente.
 - **Robô fora do ar:** quem avisa é o monitor externo, por e-mail ou outro canal configurado nele ([IMPLANTACAO.md](IMPLANTACAO.md#9-monitor-externo-gratuito)).
 
@@ -21,6 +22,7 @@ A equipe fala com o robô pelo WhatsApp, a partir dos números em `ADMIN_NUMBERS
 cadastro (CNPJ, representante) → contrato PDF → assinatura gov.br → acesso liberado
    → documentos do diagnóstico → economias imediatas → validação da equipe → aprovação do cliente
    → implementação → todo mês: documentos → demonstrativo + fatura PIX
+   → encerramento: faturas até o fim da captura de cada economia (cláusula 11.3)
 ```
 
 ## Ciclo de cada economia (OP-n)
@@ -123,9 +125,19 @@ Comandos: `/bloquear <cliente> motivo` (bloqueio manual, que só a equipe libera
 
 - No dia útil seguinte ao prazo dos documentos, o robô emite o **demonstrativo e a fatura** (`FAT-AAAA-n`), com PDF e **PIX copia e cola**, com vencimento em 10 dias (`INVOICE_DUE_DAYS`).
 - O cliente tem **5 dias úteis para contestar** (`CONTESTO` + motivo). Depois disso, os itens contam como aceitos (cláusula 8.2).
-- Para faturas atrasadas, o robô lembra o cliente com 1, 7 e 15 dias de atraso. Aos 15 dias, a equipe é avisada (cláusula 8.5 permite suspender).
+- Para faturas atrasadas, o robô lembra o cliente com 1, 7 e 15 dias de atraso. Aos 15 dias, a equipe é avisada (cláusula 8.5 permite suspender). Se o contrato já acabou, não há o que suspender: o aviso fala em protesto da duplicata (cláusula 8.4) e em negativação com aviso prévio (cláusula 8.5), e a decisão é da equipe.
 - Confirmou o PIX no banco? `/pago FAT-2027-3`. Errou algo? `/cancelar FAT-2027-3 motivo` e `/fatura <cliente> 2027-01` para reemitir.
 - O cliente pede a segunda via com `PIX`.
+
+## Depois do encerramento: cobrança até o fim da captura (cláusula 11.3)
+
+Encerrar o contrato não encerra as comissões: cada economia implementada continua faturada até o fim do seu período de captura (24 meses, `CAPTURE_MONTHS`). O robô cuida disso sozinho.
+
+- **`/encerrar <cliente> <motivo>`** avisa o cliente pelo WhatsApp, por escrito: quais economias seguem faturadas e até quando, o prazo de 12 meses das economias apresentadas (cláusula 6.3) e o que acontece com os documentos (cláusula 9.5). A equipe vê na resposta o que segue faturado.
+- **Fatura todo mês**, como antes, enquanto houver economia em captura, economia realizada sem fatura ou fatura em aberto. A fatura lembra que o contrato acabou e pede o extrato do mês, para a economia ser medida e não presumida (cláusula 7.4).
+- **O cliente continua atendido nisso:** `FATURAS`, `PIX`, `CONTESTO` + motivo, `DETALHES OP-n`, `CONTRATO` e `ESPECIALISTA`. O extrato que ele manda mede a economia do mês na hora e conta como prova de comissão (não sai em 30 dias). Não há análise nova nem economias novas.
+- **Acabou a captura e está tudo pago:** o robô só responde que o contrato está encerrado e encaminha quem pedir `ESPECIALISTA`. Arquivos não são mais guardados.
+- **O cliente implementou sozinho uma economia que apresentamos?** Se foi em até 12 meses do encerramento, registre com `/implementado OP-n AAAA-MM` (mês em que começou): a cobrança volta sozinha (cláusulas 6.3 e 11.3). O robô recusa economia que nunca chegou ao cliente ou implementada depois do prazo.
 
 ## Documentos depois do encerramento (cláusula 9.5)
 
@@ -134,7 +146,7 @@ O contrato promete eliminar as cópias em até 30 dias depois do encerramento, g
 | Grupo | Quais documentos | Até quando |
 |---|---|---|
 | Contrato assinado | o PDF assinado | fica: é registro da Automine, como as faturas |
-| Provas de comissão | documentos das frentes com economia aprovada, implementada ou realizada (linha de base e medição) | 5 anos depois do término ou da última fatura, o que vier por último; nunca com fatura em aberto |
+| Provas de comissão | documentos das frentes com economia aprovada, implementada ou realizada (linha de base e medição), e tudo o que chega depois do encerramento | 5 anos depois do término ou do vencimento ou pagamento da última fatura, o que vier por último; nunca com fatura em aberto |
 | Economias apresentadas | documentos das frentes com economia apresentada ao cliente e não aprovada | 12 meses depois do término: se o cliente implementar sozinho nesse prazo, a comissão é devida (cláusulas 6.3 e 11.3) |
 | Cópias operacionais | todo o resto | até 30 dias depois do término (no último dia útil do prazo) |
 
@@ -143,6 +155,18 @@ O contrato promete eliminar as cópias em até 30 dias depois do encerramento, g
 - **Cobrança, contestação ou processo?** `/guardar <cliente> <motivo>` segura tudo até `/guardar <cliente> fim`. Ao liberar, cada eliminação ganha um aviso novo.
 - Eliminar apaga o arquivo e o que o robô leu dele (valores, resumo, nome do arquivo). Fica só o registro (tipo, competência, tamanho, hash e data), marcado com 🗑️ no `/docs`, para a auditoria.
 - Os backups guardam cópias por até 30 dias (`BACKUP_KEEP_DAYS` e `BACKUP_REMOTE_KEEP_DAYS`). Não aumente esses prazos: o Anexo IV promete que as cópias de segurança saem no rodízio seguinte. Se um backup antigo for restaurado, a rotina apaga de novo o que já tinha saído.
+
+## Cadastros que não chegam ao contrato
+
+Quem começa o cadastro informa CNPJ, nome, CPF e e-mail e recebe um contrato com esses dados. Se a pessoa some, os dados não têm mais finalidade e saem sozinhos (LGPD, arts. 15 e 16):
+
+- **Prazo:** 90 dias sem nenhuma mensagem da pessoa (`SIGNUP_KEEP_DAYS`, mínimo 30). Qualquer resposta reinicia a contagem.
+- **Aviso 7 dias antes:** a pessoa recebe um último convite para concluir, com a data (o robô oferece o contrato de novo ou repete a pergunta que ficou sem resposta), e a equipe recebe o aviso no resumo. `/guardar <cliente> <motivo>` segura; `/guardar <cliente>` mostra a data.
+- **O que sai:** o cadastro da empresa, os números ligados a ele, os contratos não assinados (registro e PDF), os arquivos que a pessoa mandou, o histórico de mensagens desses números e os avisos da equipe sobre o cadastro. A auditoria continua mostrando o que aconteceu e quando, mas as ações da pessoa passam a constar como "titular", sem o telefone. O registro da eliminação guarda só o CNPJ, para responder a quem perguntar o que foi feito com os dados.
+- **A pedido:** respondendo `APAGAR` (ou "apagar meus dados") antes de assinar, a pessoa apaga tudo na hora (LGPD, art. 18, VI) e a equipe é avisada. Se já houver contrato assinado em conferência ou guarda pedida, o pedido vai para a equipe, que responde em até 15 dias.
+- **Números que só mandaram mensagem**, sem confirmar a empresa, saem no mesmo prazo, sem aviso.
+- **Ficam de fora:** contrato assinado esperando `/ativar` ou `/recusar` (a equipe precisa decidir) e empresa que já foi cliente (essa segue a cláusula 9.5).
+- O que já chegou à equipe pelo WhatsApp (resumos e avisos) continua no celular dela; os backups saem no rodízio de 30 dias.
 
 ## Comandos da equipe
 
@@ -161,7 +185,7 @@ O contrato promete eliminar as cópias em até 30 dias depois do encerramento, g
 | `/msg <cliente> <texto>` | mandar mensagem pelo robô |
 | `/pausar <cliente\|telefone> [horas]` · `/retomar …` | silenciar o robô numa conversa |
 | `/bloquear` · `/desbloquear` · `/dispensar` · `/exigir` · `/encerrar` | acesso e obrigações |
-| `/guardar <cliente> [motivo \| fim]` | documentos de cliente encerrado: ver o plano da cláusula 9.5, segurar ou liberar a eliminação |
+| `/guardar <cliente> [motivo \| fim]` | documentos de cliente encerrado (cláusula 9.5) e dados de cadastro parado: ver o plano e as datas, segurar ou liberar a eliminação |
 | `/ops [cliente\|OP-n] [validacao\|estimadas\|validadas\|aprovadas\|implementadas\|descartadas]` | economias |
 | `/reanalisar <cliente>` | refazer a análise |
 | `/validar OP-n [mensal] [pontual] [nota]` | registrar o valor negociado |

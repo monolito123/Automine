@@ -57,11 +57,11 @@ def _novo(sv, s, ev, contact, client, text):
     if len(cnpj) == 14 and valid_cnpj(cnpj):  # já chegou mandando o CNPJ
         contact.privacy_ack_at = sv.now()
         say(s, contact.wa_id, texts.welcome(contact.profile_name).split("\n\nPara começar")[0])
-        say(s, contact.wa_id, texts.PRIVACY)
+        say(s, contact.wa_id, texts.privacy(sv.settings.signup_keep_days))
         _receive_cnpj(sv, s, contact, cnpj)
         return
     say(s, contact.wa_id, texts.welcome(contact.profile_name))
-    say(s, contact.wa_id, texts.PRIVACY)
+    say(s, contact.wa_id, texts.privacy(sv.settings.signup_keep_days))
     contact.state = "aguardando_cnpj"
 
 

@@ -34,8 +34,8 @@ Em ordem de impacto para a Automine (comissão por êxito: mais economia comprov
 
 - **Comparação de preços defasada:** os preços de outras empresas são os da última análise de cada uma, refeita quando ela manda documentos (em geral uma vez por mês).
 - **Medição de compras só para o mesmo produto:** se o cliente trocou para outra marca mais barata por indicação da Automine, a economia não é medida nas notas; vale a presumida ou um `/realizado` da equipe.
-- **Cobrança depois do encerramento:** a fatura mensal automática só roda para clientes ativos ou suspensos. Depois do `/encerrar`, as comissões das economias implementadas continuam devidas até o fim da captura (cláusula 11.3), mas a equipe precisa emitir com `/fatura <cliente> AAAA-MM`. O cliente encerrado também não consegue mais mandar documentos pelo robô (só a equipe, com `/anexar`), e a medição vira presumida. Correção: manter a fatura, o PIX, a contestação e o envio dos documentos de medição até o fim da captura.
-- **Cadastros que não assinam:** CNPJ, nome, CPF e o contrato não assinado de quem desiste no meio do cadastro ficam no banco. Definir um prazo (por exemplo, 90 dias sem resposta) e apagar sozinho, como já acontece com os encerrados (cláusula 9.5).
+- **Histórico de mensagens sem prazo:** o texto das conversas (`message_log`) e das mensagens enviadas (`outbox`) de clientes ativos e encerrados fica no banco sem data para sair, inclusive o CPF digitado no cadastro. Os cadastros parados e os pedidos de `APAGAR` já limpam o histórico daquele número. Correção: pôr no Anexo IV um prazo para o histórico (por exemplo, o do contrato mais 5 anos para clientes) e apagar o texto depois dele, mantendo só o registro de envio.
+- **Pedidos LGPD depois do contrato assinado:** antes de assinar, `APAGAR` apaga tudo na hora. Depois, um pedido de acesso ou de eliminação (art. 18) chega como conversa comum: o robô não o reconhece nem avisa a equipe com prazo. Correção: reconhecer o pedido, avisar a equipe com urgência e responder com o que a cláusula 9.5 obriga a guardar.
 
 ## Observações sobre o que já existe
 

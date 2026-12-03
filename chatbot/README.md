@@ -16,7 +16,7 @@ Assistente que atende os clientes da Automine pelo WhatsApp do começo ao fim, s
 
 A Automine só ganha comissão sobre a economia gerada. Por isso o robô registra a linha de base de cada economia, o período de captura e a aprovação, que sustentam a cobrança.
 
-Quando um contrato é encerrado, o robô apaga as cópias dos documentos em até 30 dias (cláusula 9.5) e guarda só o que prova as comissões, pelos prazos do Anexo IV, sempre com aviso à equipe antes.
+Quando um contrato é encerrado, o robô continua faturando as economias implementadas até o fim da captura (cláusula 11.3), com o cliente vendo e pagando as faturas pelo WhatsApp. Ele também apaga as cópias dos documentos em até 30 dias (cláusula 9.5) e guarda só o que prova as comissões, pelos prazos do Anexo IV, sempre com aviso à equipe antes. Quem começa o cadastro e não assina tem os dados apagados depois de 90 dias sem resposta (LGPD), com aviso antes, ou na hora, se pedir.
 
 ## Como funciona
 

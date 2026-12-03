@@ -18,6 +18,12 @@ PRIVACY = (
     "(LGPD). Detalhes na cláusula 9 do contrato: " + CONTRACT_PAGE + "#dados"
 )
 
+
+def privacy(keep_days: int) -> str:
+    """Aviso de privacidade do cadastro, com o prazo dos dados de quem não chega a assinar (LGPD, art. 9º)."""
+    return (PRIVACY + f"\nSe o cadastro parar antes da assinatura, apago os dados depois de {keep_days} dias sem "
+                      "resposta; para apagar na hora, responda *APAGAR*.")
+
 ASK_CNPJ_AGAIN = "Não reconheci esse CNPJ 🤔 Envie os 14 caracteres, com ou sem pontuação (ex.: 12.345.678/0001-95)."
 ASK_NAME = "Perfeito! Qual é o seu *nome completo*? Ele vai no contrato como representante da empresa."
 ASK_CPF = ("Obrigado, {nome}! Agora o seu *CPF* — ele confere a sua assinatura no gov.br. "

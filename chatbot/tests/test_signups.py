@@ -102,7 +102,9 @@ def test_team_hold_keeps_the_data(h):
 
 
 def test_person_can_ask_to_erase_at_once(h):
-    for text in ("Oi", CNPJ, "1", "Fulano de Tal", CLIENT_CPF):
+    welcome = texts_to(h.send(CLIENT_WA, "Oi"), CLIENT_WA)
+    assert "apago os dados depois de 90 dias sem resposta; para apagar na hora, responda *APAGAR*" in welcome
+    for text in (CNPJ, "1", "Fulano de Tal", CLIENT_CPF):
         h.send(CLIENT_WA, text)
     out = h.send(CLIENT_WA, "APAGAR")
     assert "Pronto: apaguei os dados do cadastro" in texts_to(out, CLIENT_WA)

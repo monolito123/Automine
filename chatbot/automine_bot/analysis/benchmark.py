@@ -20,19 +20,10 @@ from datetime import date, timedelta
 from ..references import Refs
 from ..util import brl, normalize
 from .findings import Finding
-from .suppliers import months_span, product_key
+from .suppliers import months_span, product_key, unit_key
 
-UNITS = {"un": "un", "und": "un", "unid": "un", "unidade": "un", "uni": "un", "u": "un", "pc": "pc", "pca": "pc",
-         "peca": "pc", "cx": "cx", "caixa": "cx", "kg": "kg", "quilo": "kg", "l": "l", "lt": "l", "litro": "l",
-         "pct": "pct", "pacote": "pct", "fd": "fd", "fardo": "fd", "dz": "dz", "duzia": "dz", "m": "m", "mt": "m",
-         "metro": "m"}
 MAX_LINES = 8
 MAX_SUPPLIERS = 3
-
-
-def unit_key(unit: str | None) -> str:
-    u = normalize(unit or "").strip(" .")
-    return UNITS.get(u, u)[:12]
 
 
 def _per_company(rows: list[dict]) -> list[float]:
@@ -149,7 +140,7 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
         calculation=lines,
         actions=["A equipe pede cotação aos fornecedores mais baratos, em seu nome",
                  "Você passa a comprar pelo novo preço e manda as notas por aqui: medimos a economia item a item"],
-        baseline={"itens": {r["key"]: {"preco": round(r["reference"], 4), "unidade": r["unit"],
+        baseline={"itens": {r["key"]: {"preco": round(r["reference"], 4), "unidade": r["unit"], "descricao": r["desc"][:60],
                                        "qtd_mes": round(r["monthly_qty"], 3)} for r in rows[:60]}},
         evidence={"benchmark": [{"produto": r["key"], "descricao": r["desc"][:80], "unidade": r["unit"],
                                  "referencia": round(r["reference"], 4), "mediana": round(r["median"], 4),

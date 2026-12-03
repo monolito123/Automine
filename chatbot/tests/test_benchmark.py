@@ -60,7 +60,7 @@ def test_client_sees_only_the_median_of_other_companies(refs):
     team = f.evidence["benchmark"][0]
     assert team["mais_baratos"][0] == {"fornecedor": "ATACADO BARATO", "cnpj": "11111111000191", "preco": 8.0,
                                        "data": "2026-11-10"}
-    assert f.baseline["itens"][KEY] == {"preco": 10.0, "unidade": "cx", "qtd_mes": 100.0}
+    assert f.baseline["itens"][KEY] == {"preco": 10.0, "unidade": "cx", "descricao": "DIPIRONA 500MG CX 10", "qtd_mes": 100.0}
 
 
 def test_needs_at_least_three_other_companies(refs):

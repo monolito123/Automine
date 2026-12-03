@@ -165,6 +165,16 @@ def parse_acquirer_statement(rows: list[list[str]], hint_text: str = "") -> dict
     dates: list[date] = []
     antecip = aluguel = 0.0
     counted = 0
+    by_month: dict[str, dict] = {}  # o mesmo, por competência (para medir a economia mês a mês)
+
+    def month(d: date | None) -> dict | None:
+        if d is None:
+            return None
+        slot = by_month.setdefault(f"{d.year:04d}-{d.month:02d}",
+                                   {"modalidades": {}, "antecipacao": 0.0, "aluguel": 0.0, "dias": [d.day, d.day]})
+        slot["dias"] = [min(slot["dias"][0], d.day), max(slot["dias"][1], d.day)]
+        return slot
+
     for row in rows[start + 1:]:
         get = lambda f: row[col[f]] if f in col and col[f] < len(row) else ""  # noqa: E731
         status = normalize(get("status"))
@@ -182,13 +192,19 @@ def parse_acquirer_statement(rows: list[list[str]], hint_text: str = "") -> dict
             p = parse_number(get("taxa_pct"))
             fee = gross * p / 100 if p is not None else None
         fee = abs(fee or 0.0)
+        d = parse_date(get("data"))
+        in_month = month(d)
         modality = f"{get('modalidade')} {get('descricao')}"
         nm = normalize(modality)
         if "antecip" in nm:
             antecip += fee or gross
+            if in_month is not None:
+                in_month["antecipacao"] += fee or gross
             continue
         if "aluguel" in nm:
             aluguel += gross
+            if in_month is not None:
+                in_month["aluguel"] += gross
             continue
         try:
             installments = int(float(get("parcelas").replace(",", "."))) if get("parcelas").strip() else None
@@ -199,12 +215,14 @@ def parse_acquirer_statement(rows: list[list[str]], hint_text: str = "") -> dict
             continue
         if fee > gross * 0.2:  # taxa absurda: provavelmente a coluna errada
             continue
-        slot = mods.setdefault(bucket, {"bruto": 0.0, "taxa": 0.0, "qtd": 0})
-        slot["bruto"] += gross
-        slot["taxa"] += fee
-        slot["qtd"] += 1
+        slots = [mods.setdefault(bucket, {"bruto": 0.0, "taxa": 0.0, "qtd": 0})]
+        if in_month is not None:
+            slots.append(in_month["modalidades"].setdefault(bucket, {"bruto": 0.0, "taxa": 0.0, "qtd": 0}))
+        for slot in slots:
+            slot["bruto"] += gross
+            slot["taxa"] += fee
+            slot["qtd"] += 1
         counted += 1
-        d = parse_date(get("data"))
         if d:
             dates.append(d)
     if counted < 3:
@@ -222,6 +240,10 @@ def parse_acquirer_statement(rows: list[list[str]], hint_text: str = "") -> dict
         "antecipacao": round(antecip, 2),
         "aluguel": round(aluguel, 2),
         "transacoes": counted,
+        "por_mes": {comp: {"modalidades": {k: {"bruto": round(v["bruto"], 2), "taxa": round(v["taxa"], 2), "qtd": v["qtd"]}
+                                           for k, v in m["modalidades"].items()},
+                           "antecipacao": round(m["antecipacao"], 2), "aluguel": round(m["aluguel"], 2), "dias": m["dias"]}
+                    for comp, m in sorted(by_month.items())},
     }
 
 
@@ -236,8 +258,14 @@ def _classify_bank_line(description: str) -> str | None:
 
 def summarize_bank(entries: list[tuple[date | None, str, float]], hint_text: str = "") -> dict | None:
     fees, interest, items = 0.0, 0.0, {}
+    by_month: dict[str, dict[str, float]] = {}
     dates = [d for d, _, _ in entries if d]
-    for _, desc, value in entries:
+    for d, desc, value in entries:
+        # todo mês com lançamento entra, mesmo sem tarifa: “zero de tarifa” também é medida
+        in_month = by_month.setdefault(f"{d.year:04d}-{d.month:02d}", {"tarifas": 0.0, "juros": 0.0, "dias": [d.day, d.day]}) \
+            if d else None
+        if in_month is not None:
+            in_month["dias"] = [min(in_month["dias"][0], d.day), max(in_month["dias"][1], d.day)]
         if value >= 0:
             continue
         kind = _classify_bank_line(desc)
@@ -245,14 +273,20 @@ def summarize_bank(entries: list[tuple[date | None, str, float]], hint_text: str
             fees += -value
             key = re.sub(r"\d+", "", normalize(desc)).strip()[:50] or "tarifa"
             items[key] = items.get(key, 0.0) + -value
+            if in_month is not None:
+                in_month["tarifas"] += -value
         elif kind == "juros":
             interest += -value
+            if in_month is not None:
+                in_month["juros"] += -value
     if not entries:
         return None
     months = len({(d.year, d.month) for d in dates}) or 1
     return {"banco": detect_brand(hint_text, BANKS) or "Banco", "months": months, "tarifas": round(fees, 2),
             "juros": round(interest, 2), "itens": {k: round(v, 2) for k, v in items.items()},
-            "lancamentos": len(entries)}
+            "lancamentos": len(entries),
+            "por_mes": {comp: {"tarifas": round(m["tarifas"], 2), "juros": round(m["juros"], 2), "dias": m["dias"]}
+                        for comp, m in sorted(by_month.items())}}
 
 
 def parse_bank_rows(rows: list[list[str]], hint_text: str = "") -> dict | None:

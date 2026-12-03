@@ -51,6 +51,13 @@ def compare_rates(modalidades: dict, months: int, current: dict[str, float], pro
     return total, lines
 
 
+def anticipation_share(acq: dict) -> float:
+    """Custo de antecipação em % das vendas no crédito (base para medir depois com o volume do mês)."""
+    mods = acq.get("modalidades") or {}
+    credit = sum((mods.get(b) or {}).get("bruto") or 0.0 for b in ("credito_vista", "credito_2a6", "credito_7a12"))
+    return (acq.get("antecipacao") or 0.0) / credit * 100 if credit > 0 else 0.0
+
+
 def _switch_finding(name: str, slug: str, acq: dict, ranked: list[offer_math.Comparison], days: int, how: str,
                     group: str) -> Finding:
     best = ranked[0]
@@ -88,8 +95,10 @@ def _switch_finding(name: str, slug: str, acq: dict, ranked: list[offer_math.Com
         monthly=round(best.saving, 2), confidence="media", immediate=True, requires_human=False,
         calculation=calc, actions=actions,
         baseline={"taxas": {b: round(v, 4) for b, v in effective_rates(acq.get("modalidades") or {}).items()},
-                  "adquirente": name, "custo_mensal": round(best.current_cost, 2)},
-        evidence={"exclusivo": group, "caminho": "troca", "oferta": offer.id,
+                  "adquirente": name, "custo_mensal": round(best.current_cost, 2),
+                  "antecipacao_pct": round(anticipation_share(acq), 4),
+                  "aluguel_mensal": round((acq.get("aluguel") or 0.0) / max(1, int(acq.get("months") or 1)), 2)},
+        evidence={"exclusivo": group, "caminho": "troca", "oferta": offer.id, "provedor": offer.provider,
                   "oferta_conferida_em": offer.verified_at.isoformat(), "prazo_cliente": days,
                   "alternativas": [{"oferta": c.offer.id, "economia": round(c.saving, 2)} for c in ranked[1:4]]},
     )
@@ -163,7 +172,7 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
                 monthly=round(rent - target_rent, 2), confidence="alta", immediate=True, requires_human=True,
                 calculation=[f"Aluguel atual: {brl(rent)}/mês", f"Referência: {brl(target_rent)}/mês"],
                 actions=["Negociar isenção do aluguel ou trocar por máquina própria"],
-                baseline={"aluguel_mensal": round(rent, 2)}, evidence=dict(negotiate),
+                baseline={"aluguel_mensal": round(rent, 2), "adquirente": name}, evidence=dict(negotiate),
             ))
 
         # 4) Antecipação de recebíveis
@@ -186,7 +195,9 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
                 title=f"Reduzir o custo de antecipação ({name})",
                 description="Antecipar recebíveis é um empréstimo caro. Dá para negociar a taxa ou planejar o caixa para antecipar menos.",
                 monthly=round(saving_ant, 2), confidence=conf, immediate=True, requires_human=True,
-                calculation=calc, baseline={"antecipacao_mensal": round(antecip, 2)}, evidence=dict(negotiate),
+                calculation=calc, evidence=dict(negotiate),
+                baseline={"antecipacao_mensal": round(antecip, 2), "adquirente": name,
+                          "antecipacao_pct": round(anticipation_share(acq), 4)},
                 actions=["Negociar a taxa de antecipação", "Desligar a antecipação automática quando o caixa permitir"],
             ))
 

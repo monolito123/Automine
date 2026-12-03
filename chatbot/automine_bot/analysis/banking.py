@@ -22,7 +22,7 @@ def analyze(profile: dict, refs: Refs) -> list[Finding]:
                 monthly=round(fees - target, 2), confidence="alta", immediate=True,
                 calculation=[f"Tarifas: {brl(fees)}/mês"] + [f"{desc[:40]}: {brl(v / months)}/mês" for desc, v in top],
                 actions=["Pedir a redução/isenção do pacote ao gerente", "Ou mover a movimentação para uma conta PJ isenta"],
-                baseline={"tarifas_mensais": round(fees, 2)},
+                baseline={"tarifas_mensais": round(fees, 2), "banco": bank},
             ))
         interest = (data.get("juros") or 0.0) / months
         if interest >= 10:

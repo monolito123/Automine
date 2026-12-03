@@ -11,6 +11,17 @@ from .findings import Finding
 _STOP = {"de", "da", "do", "das", "dos", "com", "para", "e", "c", "cx", "un", "und", "pct", "kg", "lt", "ml", "g"}
 
 
+UNITS = {"un": "un", "und": "un", "unid": "un", "unidade": "un", "uni": "un", "u": "un", "pc": "pc", "pca": "pc",
+         "peca": "pc", "cx": "cx", "caixa": "cx", "kg": "kg", "quilo": "kg", "l": "l", "lt": "l", "litro": "l",
+         "pct": "pct", "pacote": "pct", "fd": "fd", "fardo": "fd", "dz": "dz", "duzia": "dz", "m": "m", "mt": "m",
+         "metro": "m"}
+
+
+def unit_key(unit: str | None) -> str:
+    u = normalize(unit or "").strip(" .")
+    return UNITS.get(u, u)[:12]
+
+
 def product_key(item: dict) -> str:
     gtin = re.sub(r"\D", "", str(item.get("gtin") or ""))
     if len(gtin) in (8, 12, 13, 14) and set(gtin) != {"0"}:
@@ -48,14 +59,14 @@ def analyze_suppliers(profile: dict, refs: Refs) -> list[Finding]:
         months = months_span([i.get("data") or "" for i in group])
         saving = (avg - best["valor_unitario"]) * qty / months
         suppliers = {i.get("fornecedor") or i.get("fornecedor_cnpj") for i in group}
-        rows.append((saving, group[0].get("descricao") or key, avg, best, spread, len(suppliers)))
+        rows.append((saving, group[0].get("descricao") or key, avg, best, spread, len(suppliers), key, group))
     out: list[Finding] = []
     if rows:
         rows.sort(key=lambda r: r[0], reverse=True)
         total = sum(r[0] for r in rows)
         lines = [f"{desc[:40]}: média {brl(avg)} x melhor {brl(best['valor_unitario'])} "
                  f"({best.get('fornecedor') or 'fornecedor'}) → {brl(saving)}/mês"
-                 for saving, desc, avg, best, spread, n in rows[:6]]
+                 for saving, desc, avg, best, spread, n, _, _ in rows[:6]]
         if len(rows) > 6:
             lines.append(f"… e mais {len(rows) - 6} itens")
         out.append(Finding(
@@ -67,7 +78,10 @@ def analyze_suppliers(profile: dict, refs: Refs) -> list[Finding]:
             calculation=lines,
             actions=["Negociar com os fornecedores usando o menor preço como referência",
                      "Concentrar as compras no fornecedor mais barato de cada item"],
-            baseline={"itens": {r[1][:60]: round(r[2], 4) for r in rows[:30]}},
+            # por item: preço médio de antes e o melhor já pago (a economia medida vai do primeiro até o segundo)
+            baseline={"itens": {key: {"preco": round(avg, 4), "piso": round(best["valor_unitario"], 4),
+                                      "unidade": unit_key(group[0].get("unidade")), "descricao": desc[:60]}
+                                for _, desc, avg, best, _, _, key, group in rows[:60]}},
         ))
     freight = profile.get("purchase_freight") or {}
     if freight.get("total") and freight.get("frete"):

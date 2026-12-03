@@ -1,6 +1,7 @@
 """Junta os dados extraídos dos documentos num perfil do cliente e roda todas as análises."""
 from __future__ import annotations
 
+import calendar
 from collections import defaultdict
 from datetime import date
 
@@ -104,6 +105,73 @@ def build_profile(session, client: Client, today: date | None = None) -> dict:
     profile["offers"] = offers_for_analysis(session, profile["today"]) if profile["payments"]["acquirers"] else []
     profile["peer_prices"] = price_index.peer_prices(session, client, profile["purchase_items"], profile["today"])
     return profile
+
+
+COVERAGE_SLACK = 5  # dias de folga no começo e no fim do mês (loja fechada no feriado, primeira venda no dia 3...)
+
+
+def _complete(comp: str, days: list[int] | None) -> bool:
+    """O mês inteiro está no extrato: movimento até o dia 6 e a partir de 5 dias antes do fim."""
+    if not days:
+        return False
+    last = calendar.monthrange(int(comp[:4]), int(comp[5:7]))[1]
+    return days[0] <= 1 + COVERAGE_SLACK and days[1] >= last - COVERAGE_SLACK
+
+
+def _without_overlap(parts: list[dict]) -> list[dict]:
+    """Extratos do mesmo mês que se sobrepõem (o período mandado de novo, completo ou corrigido) contam uma vez só:
+    fica o que cobre mais dias e, no empate, o mais recente. Partes sem sobreposição (1ª e 2ª quinzena) se somam."""
+    taken: list[dict] = []
+    for part in sorted(parts, key=lambda p: (-(p["dias"][1] - p["dias"][0]), -p["ordem"])):
+        if all(part["dias"][1] < t["dias"][0] or part["dias"][0] > t["dias"][1] for t in taken):
+            taken.append(part)
+    return taken
+
+
+def build_months(session, client: Client) -> dict[str, dict]:
+    """Documentos processados do cliente, competência por competência, para medir a economia realizada.
+
+    Extrato que não cobre o mês inteiro fica marcado ``completo: False`` (a medição não usa mês pela metade).
+    """
+    docs = session.scalars(
+        select(Document).where(Document.client_id == client.id, Document.status == "processado").order_by(Document.id)
+    ).all()
+    months: dict[str, dict] = defaultdict(lambda: {"acquirers": {}, "purchases": [], "bank": {}})
+    parts: dict[tuple[str, str, str], list[dict]] = defaultdict(list)  # (competência, grupo, nome) -> pedaços do mês
+    for doc in docs:
+        x = doc.extracted or {}
+        if doc.kind == "extrato_maquininha":
+            per = x.get("por_mes")
+            start, end = x.get("periodo_inicio") or "", x.get("periodo_fim") or ""
+            if per is None and start and start[:7] == end[:7]:  # leitura anterior à quebra por mês
+                per = {start[:7]: {**x, "dias": [int(start[8:10]), int(end[8:10])]}}
+            for comp, data in (per or {}).items():
+                parts[(comp, "acquirers", x.get("adquirente") or "Maquininha")].append(
+                    {"dias": data.get("dias") or [1, 31], "ordem": doc.id, "dados": data})
+        elif doc.kind == "nfe" and x.get("tipo") != "saida" and x.get("data"):
+            months[x["data"][:7]]["purchases"] += [{**i, "data": x["data"]} for i in x.get("itens") or []]
+        elif doc.kind == "extrato_bancario":
+            for comp, data in (x.get("por_mes") or {}).items():
+                parts[(comp, "bank", x.get("banco") or "Banco")].append(
+                    {"dias": data.get("dias") or [1, 31], "ordem": doc.id, "dados": data})
+    for (comp, group, name), pieces in parts.items():
+        kept = _without_overlap(pieces)
+        days = [min(p["dias"][0] for p in kept), max(p["dias"][1] for p in kept)]
+        if group == "acquirers":
+            slot = {"modalidades": {}, "antecipacao": 0.0, "aluguel": 0.0}
+            for p in kept:
+                _merge_modalities(slot["modalidades"], p["dados"].get("modalidades"))
+                slot["antecipacao"] += p["dados"].get("antecipacao") or 0.0
+                slot["aluguel"] += p["dados"].get("aluguel") or 0.0
+        else:
+            slot = {"tarifas": sum(p["dados"].get("tarifas") or 0.0 for p in kept),
+                    "juros": sum(p["dados"].get("juros") or 0.0 for p in kept)}
+        # pedaços sem sobreposição só fecham o mês se não deixarem buraco grande entre eles
+        gaps = sorted(p["dias"] for p in kept)
+        holes = any(b[0] - a[1] > 1 + COVERAGE_SLACK for a, b in zip(gaps, gaps[1:]))
+        slot.update(dias=days, completo=_complete(comp, days) and not holes)
+        months[comp][group][name] = slot
+    return dict(months)
 
 
 def find_opportunities(profile: dict, refs: Refs) -> list[Finding]:

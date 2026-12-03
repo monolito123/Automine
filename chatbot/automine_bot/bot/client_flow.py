@@ -11,7 +11,7 @@ from datetime import datetime
 from sqlalchemy import select
 
 from ..analysis.engine import run_analysis
-from ..models import Client, ClientStatus, Contact, Contract, Opportunity, OpportunityStatus, audit
+from ..models import Client, ClientStatus, Contact, Contract, Opportunity, OpportunityStatus, Realization, audit
 from ..timeutil import competence_label
 from ..transport import queue_document
 from ..util import brl, normalize
@@ -274,7 +274,18 @@ def _details(sv, s, contact, client, text):
     if opp is None:
         say(s, contact.wa_id, "Me diga o código, por exemplo: *DETALHES OP-000012*. Responda *2* para ver a lista.")
         return
-    say(s, contact.wa_id, opp_detail(opp, client))
+    text = opp_detail(opp, client)
+    realized = list(s.scalars(select(Realization).where(Realization.opportunity_id == opp.id).order_by(Realization.period)))
+    if realized:
+        text += "\n\n*Economia realizada*\n" + "\n".join(
+            f"• {competence_label(r.period)}: {brl(r.amount)} ({METHOD.get(r.method, r.method)})" for r in realized[-6:])
+        measured = next((r for r in reversed(realized) if r.method == "medida" and r.note), None)
+        if measured:
+            text += f"\n_Última medição ({competence_label(measured.period)}): {measured.note}_"
+    say(s, contact.wa_id, text)
+
+
+METHOD = {"medida": "medida nos seus documentos", "presumida": "presumida, cláusula 7.4", "manual": "registrada pela equipe"}
 
 
 # --------------------------------------------------------------------------- documentos e análise
@@ -366,6 +377,12 @@ def analyze_and_report(sv: Services, s, client: Client) -> list[Opportunity]:
         log.exception("análise falhou para o cliente %s", client.id)
         notify_admin(sv, s, "erro_analise", "A análise automática falhou; veja os logs.", client=client, urgent=True)
         return []
+    try:
+        billing.register_measured(sv, s, client)  # economias implementadas: medir com os documentos novos
+    except Exception:  # noqa: BLE001 — a medição se repete na fatura; não pode travar o relatório
+        log.exception("medição falhou para o cliente %s", client.id)
+        notify_admin(sv, s, "erro_medicao", "A medição da economia realizada falhou; veja os logs.", client=client,
+                     urgent=True)
     relevant = [o for o, _ in changes if o.best_monthly >= 1 or o.best_one_off >= 1]
     if not relevant:
         if not s.scalar(select(Opportunity.id).where(Opportunity.client_id == client.id).limit(1)):

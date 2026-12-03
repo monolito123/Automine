@@ -10,8 +10,7 @@ from datetime import date, timedelta
 
 from sqlalchemy import delete, select
 
-from .analysis.benchmark import unit_key
-from .analysis.suppliers import product_key
+from .analysis.suppliers import product_key, unit_key
 from .models import Client, ClientStatus, PricePoint
 from .references import Refs
 from .util import only_digits

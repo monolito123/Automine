@@ -8,8 +8,10 @@ from datetime import date
 from sqlalchemy import func, select
 
 from ..analysis.commission import commission_on
+from ..analysis.engine import build_months
+from ..analysis.measurement import MEASURABLE, measure
 from ..calendar_br import add_business_days, competence_due_date
-from ..models import Client, ClientStatus, Invoice, Opportunity, OpportunityStatus, Realization, audit, next_code
+from ..models import Client, ClientStatus, Invoice, JobRun, Opportunity, OpportunityStatus, Realization, audit, next_code
 from ..pix import br_code
 from ..timeutil import competence_label, competence_of, fmt_date, previous_competence, to_local
 from ..transport import queue_document
@@ -55,6 +57,83 @@ def register_presumed(sv: Services, s, client: Client, comp: str) -> list[Realiz
     return out
 
 
+NOTE_LIMIT = 600  # a memória de cálculo da medição vai para o demonstrativo (cl. 8.1: linha de base e método)
+LOW_SHARE = 0.5  # medido abaixo da metade do esperado: a equipe confere antes de o cliente ser avisado
+PURCHASE_KINDS = ("preco_compra", "benchmark_compra")
+
+
+def _once(s, job: str, key: str) -> bool:
+    if s.scalar(select(JobRun.id).where(JobRun.job == job, JobRun.run_key == key)) is not None:
+        return False
+    s.add(JobRun(job=job, run_key=key))
+    s.flush()
+    return True
+
+
+def register_measured(sv: Services, s, client: Client) -> list[tuple[Opportunity, Realization]]:
+    """Cláusulas 7.3 e 7.4: com o documento do mês, a economia deixa de ser presumida e passa a ser medida.
+
+    Mede só meses já fechados, dentro do período de captura. Não mexe no que a equipe lançou (/realizado) nem no que já
+    foi faturado — se a medição de um mês faturado diverge, a equipe é avisada para conciliar.
+    """
+    opps = [o for o in s.scalars(select(Opportunity).where(Opportunity.client_id == client.id,
+                                                          Opportunity.status == OpportunityStatus.IMPLEMENTED))
+            if o.kind in MEASURABLE]
+    if not opps:
+        return []
+    months = build_months(s, client)
+    today = sv.today()
+    current = competence_of(today)
+    changed = []
+    for opp in opps:
+        start = capture_start(opp)
+        for comp in sorted(months):
+            if not start or comp >= current or not 0 <= _months_from(start, comp) < sv.settings.capture_months:
+                continue
+            if opp.kind in PURCHASE_KINDS and today <= competence_due_date(
+                    comp, sv.settings.monthly_due_business_day, client.uf or "SP"):
+                continue  # notas de compra chegam aos poucos: mede depois do prazo de envio do mês
+            m = measure(opp.kind, opp.baseline or {}, opp.evidence or {}, months[comp])
+            if m is None:
+                continue
+            r = s.scalar(select(Realization).where(Realization.opportunity_id == opp.id, Realization.period == comp))
+            if r is not None and r.invoice_id is not None:
+                if abs(r.amount - m.amount) > max(10.0, 0.1 * r.amount) and _once(s, "medicao_faturada",
+                                                                                 f"{opp.id}:{comp}:{m.amount:.2f}"):
+                    notify_admin(sv, s, "medicao_divergente",
+                                 f"{opp.code} {competence_label(comp)}: os documentos medem {brl(m.amount)}, mas a fatura "
+                                 f"já cobrou {brl(r.amount)} ({r.method}). Concilie com o cliente: /ops {opp.code}",
+                                 client=client)
+                continue
+            if r is not None and r.created_by != "sistema":
+                continue  # o lançamento da equipe prevalece
+            if r is not None and r.method == "medida" and abs(r.amount - m.amount) < 0.01:
+                continue
+            if r is None:
+                r = Realization(opportunity_id=opp.id, client_id=client.id, period=comp, created_by="sistema")
+                s.add(r)
+            r.amount, r.method, r.note = m.amount, "medida", m.summary[:NOTE_LIMIT]
+            audit(s, "sistema", "economia_medida", client.id, "opportunity", opp.code, competencia=comp, valor=m.amount)
+            changed.append((opp, r, m))
+    s.flush()
+    if changed:
+        _announce_measured(sv, s, client, changed)
+    return [(o, r) for o, r, _ in changed]
+
+
+def _announce_measured(sv: Services, s, client: Client, changed: list) -> None:
+    low = [(o, r) for o, r, _ in changed if o.best_monthly >= 1 and r.amount < LOW_SHARE * o.best_monthly]
+    notify_admin(sv, s, "economia_medida", "📏 Economia medida com os documentos do mês:\n" + "\n".join(
+        f"• {o.code} {competence_label(r.period)}: {brl(r.amount)} (esperado {brl(o.best_monthly)}/mês) — {m.source}"
+        for o, r, m in changed) + ("\n⚠️ Abaixo da metade do esperado: confira se as taxas ou os preços voltaram a subir "
+                                   "antes de falar com o cliente." if low else ""), client=client, urgent=bool(low))
+    shown = [(o, r, m) for o, r, m in changed if (o, r) not in low]
+    if shown:
+        tell_client(s, client, "📏 *Economia medida nos seus documentos*\n" + "\n".join(
+            f"• {competence_label(r.period)} — {o.title} ({o.code}): *{brl(r.amount)}* ({m.source})" for o, r, m in shown)
+            + "\n\nO valor medido substitui a estimativa no demonstrativo do mês. Para ver a conta: *DETALHES* e o código.")
+
+
 def _accumulated_before(s, opp_id: int, period: str, exclude_id: int) -> float:
     return float(s.scalar(select(func.coalesce(func.sum(Realization.amount), 0.0)).where(
         Realization.opportunity_id == opp_id, Realization.period < period, Realization.id != exclude_id)) or 0.0)
@@ -88,6 +167,7 @@ def generate_invoice(sv: Services, s, client: Client, comp: str, actor: str = "s
     previous = s.scalar(select(Invoice).where(Invoice.client_id == client.id, Invoice.period == comp))
     if previous is not None and previous.status != "cancelada":
         return None
+    register_measured(sv, s, client)  # medido primeiro: a presunção só cobre o mês sem documento
     register_presumed(sv, s, client, comp)
     rows = list(s.scalars(select(Realization).where(Realization.client_id == client.id, Realization.invoice_id.is_(None),
                                                     Realization.period <= comp).order_by(Realization.period, Realization.id)))

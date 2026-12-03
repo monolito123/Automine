@@ -57,7 +57,7 @@ const cfg = {
   botUrl: process.env.BOT_INBOUND_URL || 'http://127.0.0.1:8080/internal/whatsapp/inbound',
   authDir: process.env.AUTH_DIR || './session',
   pairingPhone: digits(process.env.PAIRING_PHONE || ''),
-  maxMediaBytes: Number(process.env.MAX_MEDIA_MB || 25) * 1024 * 1024,
+  maxMediaBytes: Number(process.env.MAX_MEDIA_MB || process.env.MAX_DOC_MB || 25) * 1024 * 1024, // mesmo limite do bot
   minDelay: Number(process.env.SEND_MIN_DELAY_MS || 1200),
   maxDelay: Number(process.env.SEND_MAX_DELAY_MS || 3500),
   typingPerChar: Number(process.env.TYPING_MS_PER_CHAR || 20),
@@ -296,7 +296,49 @@ async function forwardToBot (payload) {
 }
 
 function notifyBot (payload) {
-  forwardToBot(payload).catch(() => {})
+  forwardToBot(payload).catch((err) => log.error({ err: err.message, id: payload.id }, 'falha ao repassar ao bot'))
+}
+
+let replaying = false
+
+/** Reenvia ao bot as mensagens que ficaram pendentes enquanto ele estava fora do ar (o bot ignora repetidas). */
+async function replayDeadLetters () {
+  if (replaying) return
+  replaying = true
+  const batch = `${deadLetterFile}.reenvio`
+  try {
+    const leftover = await fs.access(batch).then(() => true, () => false) // lote interrompido: termina ele primeiro
+    if (!leftover) {
+      try {
+        await fs.rename(deadLetterFile, batch) // falhas novas vão para um arquivo novo
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err
+      }
+    }
+    let raw
+    try {
+      raw = await fs.readFile(batch, 'utf8')
+    } catch (err) {
+      if (err.code === 'ENOENT') return
+      throw err
+    }
+    let delivered = 0
+    const lines = raw.split('\n').filter(Boolean)
+    for (const line of lines) {
+      let payload
+      try {
+        payload = JSON.parse(line)
+      } catch {
+        continue
+      }
+      delete payload.failed_at
+      if (await forwardToBot(payload)) delivered++ // se falhar de novo, volta para o arquivo de pendentes
+    }
+    await fs.rm(batch, { force: true })
+    log.info({ total: lines.length, delivered }, 'mensagens pendentes reenviadas ao bot')
+  } finally {
+    replaying = false
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -418,6 +460,9 @@ const server = http.createServer(async (req, res) => {
 })
 
 server.listen(cfg.port, cfg.host, () => log.info({ port: cfg.port }, 'API do gateway no ar'))
+const replay = () => replayDeadLetters().catch((err) => log.error({ err: err.message }, 'falha ao reenviar pendentes'))
+setTimeout(replay, 15_000) // dá tempo de o bot subir junto
+setInterval(replay, 5 * 60_000).unref()
 connect().catch((err) => {
   log.error({ err: err.message }, 'falha ao iniciar a conexão com o WhatsApp')
   process.exit(1)

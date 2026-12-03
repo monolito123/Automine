@@ -73,9 +73,25 @@ class Dispatcher:
             await asyncio.sleep(0.05)
 
 
-async def _scheduler(sv: Services) -> None:
+async def _refresh_gateway(sv: Services, gw: Transport) -> None:
+    """Situação do WhatsApp para o /status da equipe e o /health (o gateway pode subir depois do bot)."""
+    if not isinstance(gw, GatewayTransport):
+        return
+    status = await gw.status()
+    if status.get("me"):
+        sv.state["me"] = only_digits(str(status["me"]))
+    if status.get("connected"):
+        sv.state["gateway"] = GATEWAY_STATUS["open"]
+    elif status.get("logged_out"):
+        sv.state["gateway"] = GATEWAY_STATUS["logged_out"]
+    else:
+        sv.state["gateway"] = f"aguardando conexão ({status.get('error') or 'pareie pelo QR code do gateway'})"
+
+
+async def _scheduler(sv: Services, gw: Transport) -> None:
     while True:
         try:
+            await _refresh_gateway(sv, gw)
             await asyncio.to_thread(tick, sv)
         except Exception:  # noqa: BLE001 — o agendador nunca pode morrer
             log.exception("erro nas rotinas agendadas")
@@ -91,14 +107,9 @@ def create_app(settings: Settings | None = None, transport: Transport | None = N
         sender = OutboxSender(sv.db, sv.storage, gw)
         loop = asyncio.get_running_loop()
         sv.on_outbox = lambda: loop.call_soon_threadsafe(sender.notify)
-        if isinstance(gw, GatewayTransport):
-            status = await gw.status()
-            if status.get("me"):
-                sv.state["me"] = only_digits(str(status["me"]))
-            sv.state["gateway"] = GATEWAY_STATUS["open"] if status.get("connected") else \
-                f"aguardando conexão ({status.get('error') or 'pareie pelo /qr do gateway'})"
+        await _refresh_gateway(sv, gw)
         app.state.sv, app.state.sender, app.state.dispatcher = sv, sender, Dispatcher(sv)
-        tasks = [asyncio.create_task(sender.run_forever()), asyncio.create_task(_scheduler(sv))] if run_background else []
+        tasks = [asyncio.create_task(sender.run_forever()), asyncio.create_task(_scheduler(sv, gw))] if run_background else []
         if not cfg.gateway_token:
             log.error("GATEWAY_TOKEN vazio: o bot vai recusar os eventos do gateway (rode scripts/setup.sh)")
         log.info("Automine bot no ar (admins: %s, IA paga: %s)", ", ".join(cfg.admin_numbers) or "conversa 'comigo'",

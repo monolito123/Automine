@@ -4,6 +4,7 @@ definir ``DATABASE_URL``."""
 from __future__ import annotations
 
 from contextlib import contextmanager
+from importlib import import_module
 from typing import Iterator
 
 from sqlalchemy import create_engine, event
@@ -24,7 +25,7 @@ class Database:
         self._factory = sessionmaker(bind=self.engine, expire_on_commit=False, future=True)
 
     def create_all(self) -> None:
-        from . import models  # noqa: F401  (registra as tabelas)
+        import_module(f"{__package__}.models")  # registra as tabelas no Base.metadata
 
         Base.metadata.create_all(self.engine)
 

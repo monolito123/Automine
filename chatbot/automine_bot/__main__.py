@@ -23,7 +23,7 @@ def _load_dotenv(path: Path) -> None:
 
 def main() -> None:
     _load_dotenv(Path(os.environ.get("ENV_FILE", ".env")))
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
+    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper(),
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     import uvicorn
 

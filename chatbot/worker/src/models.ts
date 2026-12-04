@@ -560,7 +560,14 @@ const INDEXES = [
   "CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT)",
   "CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, size INTEGER NOT NULL, chunks INTEGER NOT NULL, created_at INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS file_chunks (path TEXT NOT NULL, idx INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (path, idx))",
+  // tentativas de tratar cada evento do gateway (um evento que derruba o Worker não fica sendo reprocessado)
+  "CREATE TABLE IF NOT EXISTS event_attempts (ref TEXT PRIMARY KEY, n INTEGER NOT NULL, at INTEGER NOT NULL)",
 ];
+
+/** Assinatura do esquema (tabelas, colunas e índices): muda quando um modelo ganha coluna ou índice. */
+export function schemaSignature(): string {
+  return JSON.stringify([MODELS.map((cls) => [metaFor(cls).table, metaFor(cls).cols]), INDEXES]);
+}
 
 /** Cria as tabelas que faltam e acrescenta colunas novas (migração sem perder dados). */
 export function migrate(sql: Sql): void {

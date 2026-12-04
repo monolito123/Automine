@@ -214,6 +214,20 @@ export function loadSettings(env: Env): Settings {
   };
 }
 
+/** Configuração que funciona, mas merece atenção (aparece no /status do administrador e no /health do gateway). */
+export function configWarnings(s: Settings, hasLlm: boolean): string[] {
+  const out: string[] = [];
+  if (!s.gateway_token) out.push("GATEWAY_TOKEN não configurado: o gateway não consegue conectar");
+  else if (s.gateway_token.length < 24) out.push("GATEWAY_TOKEN curto: use pelo menos 24 caracteres (openssl rand -hex 24)");
+  if (!s.storage_key) out.push("STORAGE_KEY não configurada: os documentos usam uma chave gerada e guardada no próprio banco");
+  if (!s.admin_numbers.length) out.push("ADMIN_NUMBERS vazio: os avisos vão para a conversa “comigo” do número do robô");
+  if (!s.company.cnpj || !s.company.representante_nome) {
+    out.push("dados da Automine incompletos (COMPANY_CNPJ, COMPANY_REPRESENTANTE_NOME): eles vão no contrato");
+  }
+  if (s.llm_enabled && !hasLlm) out.push("IA ligada, mas sem o binding AI nem provedor externo: documentos difíceis ficam para a equipe");
+  return out;
+}
+
 export function isAdminNumber(settings: Settings, waId: string): boolean {
   const d = onlyDigits(waId);
   return settings.admin_numbers.some((n) => onlyDigits(n) === d);

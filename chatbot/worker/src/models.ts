@@ -185,6 +185,9 @@ export class Document extends Entity {
   declare confidence: number | null;
   declare error: string | null;
   declare source: string;
+  /** texto extraído fora do Worker (pdftotext/OCR do gateway) ou pelo toMarkdown, guardado cifrado para reler */
+  declare text_path: string | null;
+  declare text_method: string | null;
   declare created_at: Ts;
 }
 defineModel(Document, {
@@ -192,7 +195,7 @@ defineModel(Document, {
   cols: {
     id: "int", client_id: "int", contact_id: "int", kind: "text", competence: "text", filename: "text", mime: "text", size: "int",
     sha256: "text", storage_path: "text", status: "text", extracted: "json", summary: "text", confidence: "float", error: "text",
-    source: "text", created_at: "ts",
+    source: "text", text_path: "text", text_method: "text", created_at: "ts",
   },
   defaults: { kind: () => "outro", size: () => 0, status: () => "recebido", extracted: obj, source: () => "whatsapp", created_at: now },
 });

@@ -60,6 +60,8 @@ export interface Settings {
   llm_provider_url: string;
   llm_provider_model: string;
   llm_provider_key: string;
+  /** Preço do provedor externo em US$ por milhão de tokens [entrada, saída] (LLM_PROVIDER_PRICES="0.60,2.50"). */
+  llm_provider_prices: [number, number];
   llm_budget_client_month_usd: number;
   llm_budget_day_usd: number;
 
@@ -149,6 +151,12 @@ export function defaultSettings(overrides: Partial<Settings> = {}): Settings {
   return { ...loadSettings({}), ...overrides };
 }
 
+/** "entrada,saída" em US$ por milhão de tokens; sem valor (ou inválido), um teto conservador para o orçamento. */
+function providerPrices(text: string): [number, number] {
+  const [a, b] = text.split(",").map((x) => Number.parseFloat(x.trim()));
+  return a !== undefined && b !== undefined && Number.isFinite(a) && Number.isFinite(b) && a >= 0 && b >= 0 ? [a, b] : [1.0, 4.0];
+}
+
 export function loadSettings(env: Env): Settings {
   const company: Company = {
     razao_social: str(env, "COMPANY_RAZAO_SOCIAL", DEFAULT_COMPANY.razao_social),
@@ -180,6 +188,7 @@ export function loadSettings(env: Env): Settings {
     llm_provider_url: str(env, "LLM_PROVIDER_URL").replace(/\/+$/, ""),
     llm_provider_model: str(env, "LLM_PROVIDER_MODEL"),
     llm_provider_key: str(env, "LLM_PROVIDER_KEY"),
+    llm_provider_prices: providerPrices(str(env, "LLM_PROVIDER_PRICES")),
     llm_budget_client_month_usd: float(env, "LLM_BUDGET_CLIENT_MONTH_USD", 1.0),
     llm_budget_day_usd: float(env, "LLM_BUDGET_DAY_USD", 2.0),
     signing_key_pem: str(env, "SIGNING_KEY_PEM"),

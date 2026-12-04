@@ -4,11 +4,16 @@ export function onlyDigits(value: string | null | undefined): string {
   return (value ?? "").replace(/\D+/g, "");
 }
 
+const PY_SPACE_CLASS = "[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
+const PY_SPACES = new RegExp(`${PY_SPACE_CLASS}+`, "gu");
+const PY_EDGES = new RegExp(`^${PY_SPACE_CLASS}+|${PY_SPACE_CLASS}+$`, "gu");
+
 /** Minúsculas, sem acentos e com espaços simples (para comparar palavras-chave). */
 export function normalize(text: string | null | undefined): string {
   if (!text) return "";
   const t = text.normalize("NFKD").replace(/\p{M}/gu, "");
-  return t.toLowerCase().replace(/\s+/g, " ").trim();
+  // espaços do Python (str.isspace): \x1c-\x1f e \x85 contam, \ufeff não
+  return t.toLowerCase().replace(PY_SPACES, " ").replace(PY_EDGES, "");
 }
 
 /** Corta um texto em n caracteres (sem partir emojis), como o fatiamento do Python. */
@@ -290,8 +295,11 @@ export function fromUtf8(bytes: Uint8Array): string {
 }
 
 /** Bytes como texto latin-1 (1 byte = 1 caractere), para procurar marcadores em PDFs. */
+/** bytes.decode("latin-1") do Python: ISO-8859-1 exato (o rótulo "latin1" do TextDecoder é o windows-1252). */
 export function latin1(bytes: Uint8Array): string {
-  return new TextDecoder("latin1").decode(bytes);
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return out;
 }
 
 export async function sha256Hex(data: Uint8Array | string): Promise<string> {

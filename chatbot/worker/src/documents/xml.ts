@@ -55,7 +55,7 @@ interface Frame {
 /** Decodifica os bytes do XML respeitando a declaração de codificação (UTF-8 por padrão). */
 export function decodeXml(data: Uint8Array): string {
   const head = new TextDecoder("latin1").decode(data.subarray(0, 200));
-  const m = /^\s*<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']/i.exec(head.replace(/^﻿|^ï»¿/, ""));
+  const m = /^\s*<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']/i.exec(head.replace(/^\ufeff|^ï»¿/, ""));
   const enc = (m?.[1] ?? "utf-8").toLowerCase();
   if (["iso-8859-1", "latin1", "latin-1", "windows-1252", "cp1252", "us-ascii", "ascii"].includes(enc)) {
     return new TextDecoder("windows-1252").decode(data);

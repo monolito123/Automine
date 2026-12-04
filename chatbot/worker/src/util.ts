@@ -322,13 +322,221 @@ export function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/** Soma em ordem (como sum() do Python) — mantém o mesmo arredondamento binário. */
+/**
+ * sum() do Python 3.12+: soma compensada de Neumaier (o resultado binário é o mesmo do Python, o que importa para
+ * arredondar centavos exatamente como a versão anterior).
+ */
 export function sum(values: Iterable<number>): number {
-  let total = 0;
-  for (const v of values) total += v;
-  return total;
+  let hi = 0;
+  let lo = 0;
+  for (const x of values) {
+    const t = hi + x;
+    if (Math.abs(hi) >= Math.abs(x)) lo += hi - t + x;
+    else lo += x - t + hi;
+    hi = t;
+  }
+  return lo && Number.isFinite(lo) ? hi + lo : hi;
+}
+
+const F64 = new DataView(new ArrayBuffer(8));
+
+/** Valor exato de um double como inteiro × 2^-1074. */
+function scaled(x: number): bigint {
+  F64.setFloat64(0, x);
+  const hi = F64.getUint32(0);
+  const lo = F64.getUint32(4);
+  const exp = (hi >>> 20) & 0x7ff;
+  let mant = (BigInt(hi & 0xfffff) << 32n) | BigInt(lo);
+  if (exp) mant |= 1n << 52n;
+  const shift = BigInt(Math.max(exp, 1) - 1);
+  const v = mant << shift;
+  return hi >>> 31 ? -v : v;
+}
+
+function bitLength(n: bigint): number {
+  return n === 0n ? 0 : n.toString(2).length;
+}
+
+/** num/den arredondado para o double mais próximo (metade para o par), como a divisão de inteiros do Python. */
+export function ratioToDouble(num: bigint, den: bigint): number {
+  if (den < 0n) {
+    num = -num;
+    den = -den;
+  }
+  if (num === 0n) return 0;
+  const neg = num < 0n;
+  const a = neg ? -num : num;
+  const s = 55 - (bitLength(a) - bitLength(den));
+  const n = s >= 0 ? a << BigInt(s) : a;
+  const d = s >= 0 ? den : den << BigInt(-s);
+  let q = n / d;
+  const sticky = n % d !== 0n;
+  const bits = bitLength(q);
+  let e = -s;
+  if (bits > 53) {
+    const shift = bits - 53;
+    const mask = (1n << BigInt(shift)) - 1n;
+    const low = q & mask;
+    const half = 1n << BigInt(shift - 1);
+    q >>= BigInt(shift);
+    if (low > half || (low === half && (sticky || (q & 1n) === 1n))) q += 1n;
+    e += shift;
+  }
+  let v = Number(q);
+  while (e > 0) {
+    const step = Math.min(e, 1000);
+    v *= 2 ** step;
+    e -= step;
+  }
+  while (e < 0) {
+    const step = Math.max(e, -1000);
+    v *= 2 ** step;
+    e -= step;
+  }
+  return neg ? -v : v;
+}
+
+/** statistics.mean do Python: média exata dos valores, arredondada uma única vez. */
+export function mean(values: Iterable<number>): number {
+  let total = 0n;
+  let n = 0n;
+  for (const v of values) {
+    total += scaled(v);
+    n += 1n;
+  }
+  if (n === 0n) throw new Error("mean requires at least one data point");
+  return ratioToDouble(total, n << 1074n);
+}
+
+/** statistics.median do Python. */
+export function median(values: Iterable<number>): number {
+  const data = [...values].sort((a, b) => a - b);
+  const n = data.length;
+  if (!n) throw new Error("no median for empty data");
+  const i = Math.floor(n / 2);
+  return n % 2 === 1 ? data[i]! : (data[i - 1]! + data[i]!) / 2;
 }
 
 export function isDigits(s: string): boolean {
   return s.length > 0 && /^\d+$/.test(s);
+}
+
+/** Verdade como no Python: vazio ("", 0, [], {}, null) é falso. */
+export function truthy(v: unknown): boolean {
+  if (v === null || v === undefined || v === false || v === 0 || v === "") return false;
+  if (typeof v === "number" && Number.isNaN(v)) return true;
+  if (Array.isArray(v)) return v.length > 0;
+  if (v instanceof Map || v instanceof Set) return v.size > 0;
+  if (typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) return Object.keys(v).length > 0;
+  return true;
+}
+
+/** `a or b` do Python. */
+export function or<A, B>(a: A, b: B): A | B {
+  return truthy(a) ? a : b;
+}
+
+/** Maior chave em ordem de texto (max(dict) do Python). */
+export function maxKey(obj: Record<string, unknown>): string {
+  let best: string | undefined;
+  for (const k of Object.keys(obj)) if (best === undefined || k > best) best = k;
+  if (best === undefined) throw new Error("max() arg is an empty sequence");
+  return best;
+}
+
+/** Chaves em ordem de texto (sorted(dict) do Python). */
+export function sortedKeys(obj: Record<string, unknown>): string[] {
+  return Object.keys(obj).sort(cmp);
+}
+
+/** Comparação de textos/números como no Python (ordem de código). */
+export function cmp(a: unknown, b: unknown): number {
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  const x = String(a);
+  const y = String(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/** sorted(..., key=) estável do Python; `key` pode devolver uma tupla (array) comparada elemento a elemento. */
+export function sortBy<T>(items: Iterable<T>, key: (item: T) => unknown, reverse = false): T[] {
+  const arr = [...items].map((item, i) => ({ item, k: key(item), i }));
+  arr.sort((a, b) => {
+    const c = compareKeys(a.k, b.k);
+    return c !== 0 ? (reverse ? -c : c) : a.i - b.i;
+  });
+  return arr.map((x) => x.item);
+}
+
+export function compareKeys(a: unknown, b: unknown): number {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) {
+      const c = compareKeys(a[i], b[i]);
+      if (c !== 0) return c;
+    }
+    return a.length - b.length;
+  }
+  if (typeof a === "boolean" || typeof b === "boolean") return Number(a) - Number(b);
+  return cmp(a, b);
+}
+
+/** max(items, key=) do Python: o primeiro maior. */
+export function maxBy<T>(items: Iterable<T>, key: (item: T) => unknown): T {
+  let best: T | undefined;
+  let bestKey: unknown;
+  let first = true;
+  for (const item of items) {
+    const k = key(item);
+    if (first || compareKeys(k, bestKey) > 0) {
+      best = item;
+      bestKey = k;
+      first = false;
+    }
+  }
+  if (first) throw new Error("max() arg is an empty sequence");
+  return best as T;
+}
+
+/** min(items, key=) do Python: o primeiro menor. */
+export function minBy<T>(items: Iterable<T>, key: (item: T) => unknown): T {
+  let best: T | undefined;
+  let bestKey: unknown;
+  let first = true;
+  for (const item of items) {
+    const k = key(item);
+    if (first || compareKeys(k, bestKey) < 0) {
+      best = item;
+      bestKey = k;
+      first = false;
+    }
+  }
+  if (first) throw new Error("min() arg is an empty sequence");
+  return best as T;
+}
+
+/** f"{x:g}" do Python (6 algarismos significativos, sem zeros à direita). */
+export function fmtG(x: number, precision = 6): string {
+  if (!Number.isFinite(x)) return x > 0 ? "inf" : x < 0 ? "-inf" : "nan";
+  if (x === 0) return Object.is(x, -0) ? "-0" : "0";
+  const p = precision === 0 ? 1 : precision;
+  const neg = x < 0;
+  const ax = Math.abs(x);
+  let exp = Math.floor(Math.log10(ax));
+  if (10 ** exp > ax) exp -= 1;
+  else if (10 ** (exp + 1) <= ax) exp += 1;
+  // o arredondamento para p algarismos pode subir uma casa (999999.5 -> 1e+06)
+  const probe = fmtFixed(ax, Math.max(0, p - 1 - exp));
+  if (probe.split(".")[0]!.replace(/^0+/, "").length > exp + 1 && exp >= 0) exp += 1;
+  let out: string;
+  if (exp < -4 || exp >= p) {
+    const [m0, e0] = ax.toExponential(p - 1).split("e");
+    let m = m0!;
+    if (m.includes(".")) m = m.replace(/0+$/, "").replace(/\.$/, "");
+    const en = Number(e0);
+    out = `${m}e${en < 0 ? "-" : "+"}${String(Math.abs(en)).padStart(2, "0")}`;
+  } else {
+    out = fmtFixed(ax, Math.max(0, p - 1 - exp));
+    if (out.includes(".")) out = out.replace(/0+$/, "").replace(/\.$/, "");
+  }
+  return (neg ? "-" : "") + out;
 }

@@ -124,8 +124,9 @@ def analyze_water(profile: dict, refs: Refs) -> list[Finding]:
         med = median(u[0] for u in usage)
         limit = med * (1 + refs("agua.pico_consumo") / 100)
         peaks = [u for u in usage if u[0] > limit]
-        if med > 0 and peaks:
-            cost_m3 = mean(u[1] / u[0] for u in usage if u[1])
+        priced = [u[1] / u[0] for u in usage if u[1]]  # contas sem valor não dizem quanto custa o m³
+        if med > 0 and peaks and priced:
+            cost_m3 = mean(priced)
             excess = sum((u[0] - med) * cost_m3 for u in peaks)
             out.append(Finding(
                 front="agua", kind="vazamento", key="agua:pico",

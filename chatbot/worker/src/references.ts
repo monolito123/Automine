@@ -4,7 +4,7 @@
  * São padrões conservadores para estimar a economia *na hora*. O administrador ajusta pelo WhatsApp
  * (`/ref categoria.chave valor`) conforme as propostas reais que a equipe consegue negociar.
  */
-import { create, type Session } from "./db/orm";
+import { create, Session } from "./db/orm";
 import { Reference } from "./models";
 
 /** "categoria.chave" -> [valor, unidade, descrição, fonte] */
@@ -77,8 +77,13 @@ export function ensureDefaults(s: Session): number {
 export class Refs {
   private readonly values = new Map<string, number>();
 
-  constructor(s: Session) {
-    for (const r of s.all(Reference)) this.values.set(`${r.category}.${r.key}`, r.value);
+  /** Lê os valores do banco (sessão) ou de um dicionário "categoria.chave" -> valor (testes). */
+  constructor(source: Session | Record<string, number>) {
+    if (source instanceof Session) {
+      for (const r of source.all(Reference)) this.values.set(`${r.category}.${r.key}`, r.value);
+    } else {
+      for (const [k, v] of Object.entries(source)) this.values.set(k, v);
+    }
   }
 
   get(category: string, key: string): number {

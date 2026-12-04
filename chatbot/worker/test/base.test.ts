@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import golden from "./fixtures/golden-util.json";
 import holidaysFixture from "./fixtures/holidays.json";
+import statsFixture from "./fixtures/golden-stats.json";
 import * as util from "../src/util";
 import { brCode, crc16 } from "../src/pix";
 import { addBusinessDays, competenceDueDate, holidays } from "../src/calendar";
@@ -24,6 +25,13 @@ describe("números como no Python", () => {
   it("pct", () => {
     for (const [x, a, b, c] of g.pct as [number, string, string, string][]) {
       expect([util.pct(x), util.pct(x, 1), util.pct(x, 0)]).toEqual([a, b, c]);
+    }
+  });
+  it("sum, mean e median exatamente como no Python", () => {
+    for (const c of statsFixture as { v: number[]; sum: number; mean: number; median: number }[]) {
+      expect(util.sum(c.v)).toBe(c.sum);
+      expect(util.mean(c.v)).toBe(c.mean);
+      expect(util.median(c.v)).toBe(c.median);
     }
   });
   it("round e formato", () => {

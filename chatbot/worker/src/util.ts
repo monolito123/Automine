@@ -275,7 +275,7 @@ export function hexToBytes(hex: string): Uint8Array {
 export function bytesToBase64(bytes: Uint8Array): string {
   let bin = "";
   const step = 0x8000;
-  for (let i = 0; i < bytes.length; i += step) bin += String.fromCharCode(...bytes.subarray(i, i + step));
+  for (let i = 0; i < bytes.length; i += step) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step) as unknown as number[]);
   return btoa(bin);
 }
 
@@ -298,7 +298,7 @@ export function fromUtf8(bytes: Uint8Array): string {
 /** bytes.decode("latin-1") do Python: ISO-8859-1 exato (o rótulo "latin1" do TextDecoder é o windows-1252). */
 export function latin1(bytes: Uint8Array): string {
   let out = "";
-  for (let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  for (let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192) as unknown as number[]);
   return out;
 }
 

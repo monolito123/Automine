@@ -5,9 +5,11 @@ import {
   BoundedSet,
   KeyedQueue,
   RateLimiter,
+  backoffMs,
   describeMedia,
   digits,
   extractText,
+  jidNumber,
   knownJid,
   toJid,
   typingDelayMs
@@ -78,4 +80,16 @@ test('describeMedia para documento e imagem', () => {
   assert.equal(img.filename, 'foto-ID2.jpg')
   assert.equal(img.caption, 'conta de luz')
   assert.equal(describeMedia('audioMessage', { audioMessage: {} }, 'ID3'), null)
+})
+
+test('jidNumber tira o aparelho e o domínio do JID', () => {
+  assert.equal(jidNumber('5511999999999:12@s.whatsapp.net'), '5511999999999')
+  assert.equal(jidNumber('5511999999999@s.whatsapp.net'), '5511999999999')
+})
+
+test('backoffMs cresce até 1 minuto, com variação', () => {
+  assert.equal(backoffMs(0, () => 0.5), 1000)
+  assert.equal(backoffMs(3, () => 0.5), 8000)
+  assert.equal(backoffMs(20, () => 0.5), 60_000)
+  assert.equal(backoffMs(20, () => 1), 72_000)
 })

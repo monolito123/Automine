@@ -1,5 +1,4 @@
 // Funções auxiliares do gateway, sem dependência da conexão com o WhatsApp (testáveis isoladamente).
-import { timingSafeEqual } from 'node:crypto'
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -19,10 +18,15 @@ export function toJid (to) {
   return `${d}@s.whatsapp.net`
 }
 
-/** JID já usado pelo contato (telefone ou LID) ou, se desconhecido, o JID montado a partir do número. */
+/** JID já usado pelo contato (telefone ou LID) ou, se desconhecido, null. */
 export function knownJid (to, known) {
   const raw = String(to ?? '').trim()
   return known.get(raw) || known.get(digits(raw)) || null
+}
+
+/** "5511999999999:12@s.whatsapp.net" → "5511999999999". */
+export function jidNumber (jid) {
+  return digits(String(jid ?? '').split(/[:@]/)[0])
 }
 
 /** Conjunto com tamanho máximo (descarta os itens mais antigos). */
@@ -89,6 +93,12 @@ export class KeyedQueue {
 
 export const jitter = (min, max, rnd = Math.random) => Math.round(min + (max - min) * rnd())
 
+/** Espera progressiva para reconectar: 1 s, 2 s, 4 s… até 1 min, com variação de ±20%. */
+export function backoffMs (attempt, rnd = Math.random) {
+  const base = Math.min(60_000, 1_000 * 2 ** Math.min(Math.max(attempt, 0), 6))
+  return Math.round(base * (0.8 + 0.4 * rnd()))
+}
+
 /** Tempo de "digitando..." proporcional ao tamanho do texto, com teto. */
 export function typingDelayMs (textLength, { perChar = 20, max = 4000, min = 600 } = {}) {
   return Math.min(max, Math.max(min, Math.round(textLength * perChar)))
@@ -148,43 +158,4 @@ export function describeMedia (type, content, messageId) {
     }
   }
   return null
-}
-
-/** Compara o token enviado pelo bot sem vazar tempo de comparação. */
-export function tokenMatches (req, expected) {
-  if (!expected) return false
-  const header = req.headers['x-gateway-token'] || (req.headers.authorization || '').replace(/^Bearer\s+/i, '')
-  const a = Buffer.from(String(header))
-  const b = Buffer.from(expected)
-  return a.length === b.length && timingSafeEqual(a, b)
-}
-
-export function readJsonBody (req, limitBytes) {
-  return new Promise((resolve, reject) => {
-    let size = 0
-    const chunks = []
-    req.on('data', (chunk) => {
-      size += chunk.length
-      if (size > limitBytes) {
-        reject(Object.assign(new Error('corpo da requisição grande demais'), { status: 413 }))
-        req.destroy()
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      try {
-        resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {})
-      } catch {
-        reject(Object.assign(new Error('JSON inválido'), { status: 400 }))
-      }
-    })
-    req.on('error', reject)
-  })
-}
-
-export function sendJson (res, status, body) {
-  const data = JSON.stringify(body)
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(data) })
-  res.end(data)
 }

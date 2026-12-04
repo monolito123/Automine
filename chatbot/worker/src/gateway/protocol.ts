@@ -30,6 +30,8 @@ export const PING = '{"type":"ping"}';
 export const PONG = '{"type":"pong"}';
 /** Maior arquivo aceito num quadro binário (o Durable Object recebe mensagens de até 32 MiB). */
 export const MAX_BINARY_FRAME = 31 * 1024 * 1024;
+/** Maior cabeçalho JSON de um quadro binário (o texto extraído pelo gateway vai nele). */
+export const MAX_FRAME_HEADER = 2 * 1024 * 1024;
 
 export type GatewayFrame =
   | { type: "hello"; version?: number; device?: string }
@@ -93,7 +95,7 @@ export function parseBinaryFrame(data: ArrayBuffer | Uint8Array): { frame: Gatew
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   if (bytes.length < 4) throw new FrameError("quadro binário curto demais");
   const size = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, false);
-  if (size === 0 || 4 + size > bytes.length || size > 256 * 1024) throw new FrameError("cabeçalho do quadro binário inválido");
+  if (size === 0 || 4 + size > bytes.length || size > MAX_FRAME_HEADER) throw new FrameError("cabeçalho do quadro binário inválido");
   let header: unknown;
   try {
     header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + size)));

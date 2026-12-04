@@ -8,6 +8,8 @@ data.antes-da-restauracao-*/
 backups/
 session/
 gateway/session/
+gateway/estado/
+gateway/gateway.log
 *.p12
 *.pfx
 certs/private/

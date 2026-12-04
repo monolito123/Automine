@@ -1,15 +1,13 @@
 // Gateway WhatsApp da Automine.
 //
-// Conecta um número de WhatsApp como "aparelho vinculado" (WhatsApp Web multi-dispositivo)
-// usando a biblioteca Baileys, sem a API oficial da Meta e sem custo por mensagem.
-// Repassa as mensagens recebidas ao bot (POST BOT_INBOUND_URL) e expõe uma API HTTP
-// interna (protegida por GATEWAY_TOKEN) para o bot enviar textos e documentos.
+// Conecta um número de WhatsApp como "aparelho vinculado" (WhatsApp Web multi-dispositivo, biblioteca Baileys) —
+// sem a API oficial da Meta e sem custo por mensagem — e liga esse número ao robô no Cloudflare Worker por um
+// WebSocket de saída (bridge.js). Roda num celular Android com Termux ou em qualquer PC ligado: não precisa de
+// servidor, de IP fixo nem de porta aberta.
 //
-// ATENÇÃO: conexões não oficiais violam os Termos de Serviço do WhatsApp e o número pode
-// ser banido. Use um número dedicado e mantenha o volume baixo (veja docs/WHATSAPP-SEM-API.md).
+// ATENÇÃO: conexões não oficiais violam os Termos de Serviço do WhatsApp e o número pode ser banido. Use um número
+// dedicado e mantenha o volume baixo (veja docs/WHATSAPP-SEM-API.md).
 import fs from 'node:fs/promises'
-import http from 'node:http'
-import path from 'node:path'
 
 import {
   Browsers,
@@ -33,6 +31,8 @@ import {
 import pino from 'pino'
 import QRCode from 'qrcode'
 
+import { Bridge, httpUrl } from './bridge.js'
+import { configProblems, loadConfig } from './config.js'
 import {
   BoundedSet,
   KeyedQueue,
@@ -40,54 +40,39 @@ import {
   describeMedia,
   digits,
   extractText,
+  jidNumber,
   jitter,
   knownJid,
-  readJsonBody,
-  sendJson,
   sleep,
   toJid,
-  tokenMatches,
   typingDelayMs
 } from './lib.js'
+import { EventStore, SentLog } from './store.js'
+import { localText } from './text.js'
 
-const cfg = {
-  port: Number(process.env.GATEWAY_PORT || 3000),
-  host: process.env.GATEWAY_HOST || '0.0.0.0',
-  token: process.env.GATEWAY_TOKEN || '',
-  botUrl: process.env.BOT_INBOUND_URL || 'http://127.0.0.1:8080/internal/whatsapp/inbound',
-  authDir: process.env.AUTH_DIR || './session',
-  pairingPhone: digits(process.env.PAIRING_PHONE || ''),
-  maxMediaBytes: Number(process.env.MAX_MEDIA_MB || process.env.MAX_DOC_MB || 25) * 1024 * 1024, // mesmo limite do bot
-  minDelay: Number(process.env.SEND_MIN_DELAY_MS || 1200),
-  maxDelay: Number(process.env.SEND_MAX_DELAY_MS || 3500),
-  typingPerChar: Number(process.env.TYPING_MS_PER_CHAR || 20),
-  typingMax: Number(process.env.TYPING_MAX_MS || 4000),
-  ratePerMinute: Number(process.env.SEND_RATE_PER_MINUTE || 20),
-  readReceipts: process.env.READ_RECEIPTS !== '0',
-  rejectCalls: process.env.REJECT_CALLS !== '0',
-  selfChatAdmin: process.env.ADMIN_SELF_CHAT !== '0',
-  logLevel: process.env.LOG_LEVEL || 'info'
-}
-
+const cfg = loadConfig()
 const log = pino({ level: cfg.logLevel, base: { svc: 'gateway' } })
-const baileysLog = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'warn', base: { svc: 'baileys' } })
+const baileysLog = pino({ level: cfg.baileysLogLevel, base: { svc: 'baileys' } })
 
-if (!cfg.token) {
-  log.error('Defina GATEWAY_TOKEN (o mesmo valor no bot e no gateway).')
+const problems = configProblems(cfg)
+if (problems.length) {
+  for (const p of problems) log.error(p)
+  log.error('Copie .env.example para .env e preencha (veja docs/IMPLANTACAO.md).')
   process.exit(1)
 }
+
+/** Saída quando outro gateway assumiu a conexão: o script de reinício (scripts/rodar.sh) não religa este. */
+const EXIT_REPLACED = 3
+/** Quanto um envio espera o WhatsApp reconectar antes de devolver ao robô (que tenta de novo mais tarde). */
+const WAIT_WHATSAPP_MS = 60_000
 
 const state = {
   sock: null,
   connected: false,
   me: null, // telefone (só dígitos) do número conectado
-  qr: null,
-  pairingCode: null,
   pairingRequested: false,
-  loggedOut: false,
-  lastDisconnect: null,
-  startedAt: new Date().toISOString(),
-  reconnectAttempt: 0
+  reconnectAttempt: 0,
+  waiters: new Set()
 }
 
 const sentIds = new BoundedSet(10_000) // mensagens enviadas por este gateway (para ignorar o eco)
@@ -95,13 +80,40 @@ const chatJidByPhone = new Map() // responde no mesmo JID (telefone ou LID) em q
 const sendQueue = new KeyedQueue()
 const inboundQueue = new KeyedQueue()
 const limiter = new RateLimiter(cfg.ratePerMinute)
-const deadLetterFile = path.join(path.dirname(path.resolve(cfg.authDir)), 'inbound-nao-entregues.jsonl')
+const events = new EventStore(cfg.stateDir)
+const sentLog = new SentLog(cfg.stateDir)
+const inflight = new Set() // ids da fila do robô sendo enviados agora
+
+const bridge = new Bridge({ url: cfg.botUrl, token: cfg.token, device: cfg.device, store: events, log })
 
 // ---------------------------------------------------------------------------
 // Conexão com o WhatsApp
 // ---------------------------------------------------------------------------
 
-async function connect () {
+function setWhatsApp (connected) {
+  state.connected = connected
+  if (!connected) return
+  for (const resolve of state.waiters) resolve()
+  state.waiters.clear()
+}
+
+/** Espera o WhatsApp conectar (até `ms`). */
+function waitForWhatsApp (ms) {
+  if (state.connected && state.sock) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      state.waiters.delete(done)
+      reject(Object.assign(new Error('WhatsApp desconectado'), { retryable: true }))
+    }, ms)
+    const done = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    state.waiters.add(done)
+  })
+}
+
+async function connectWhatsApp () {
   await fs.mkdir(cfg.authDir, { recursive: true })
   const { state: auth, saveCreds } = await useMultiFileAuthState(cfg.authDir)
   let version
@@ -109,6 +121,9 @@ async function connect () {
     ({ version } = await fetchLatestBaileysVersion())
   } catch (err) {
     log.warn({ err: err.message }, 'não consegui consultar a versão do WhatsApp Web; usando a padrão')
+  }
+  if (cfg.pairing && auth.creds.registered) {
+    log.info('este gateway já está pareado; para trocar de número, apague a pasta da sessão e rode de novo')
   }
 
   const sock = makeWASocket({
@@ -127,50 +142,29 @@ async function connect () {
 
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect, qr } = update
-    if (qr) {
-      state.qr = qr
-      if (cfg.pairingPhone && !state.pairingRequested && !sock.authState.creds.registered) {
-        state.pairingRequested = true
-        try {
-          const code = await sock.requestPairingCode(cfg.pairingPhone)
-          state.pairingCode = code.match(/.{1,4}/g).join('-')
-          log.info(`CÓDIGO DE PAREAMENTO: ${state.pairingCode}  (WhatsApp > Aparelhos conectados > Conectar com número de telefone)`)
-        } catch (err) {
-          log.error({ err: err.message }, 'falha ao pedir código de pareamento; use o QR code')
-        }
-      }
-      if (!cfg.pairingPhone) {
-        try {
-          const ascii = await QRCode.toString(qr, { type: 'terminal', small: true })
-          log.info('Escaneie o QR code abaixo em WhatsApp > Aparelhos conectados > Conectar um aparelho')
-          process.stdout.write(ascii + '\n')
-        } catch { /* o QR também fica disponível em GET /qr */ }
-      }
-    }
+    if (qr) await showPairing(sock, qr)
+    if (connection === 'connecting') bridge.status({ status: 'connecting' })
     if (connection === 'open') {
-      state.connected = true
-      state.qr = null
-      state.pairingCode = null
-      state.loggedOut = false
       state.reconnectAttempt = 0
-      state.me = digits(jidNormalizedUser(sock.user?.id || '').split('@')[0])
+      state.me = jidNumber(jidNormalizedUser(sock.user?.id || ''))
+      setWhatsApp(true)
       log.info({ me: state.me }, 'conectado ao WhatsApp')
-      notifyBot({ event: 'connection', status: 'open', me: state.me })
+      bridge.status({ status: 'open', me: state.me })
     }
     if (connection === 'close') {
-      state.connected = false
+      setWhatsApp(false)
       const code = lastDisconnect?.error?.output?.statusCode
-      state.lastDisconnect = { code, message: lastDisconnect?.error?.message, at: new Date().toISOString() }
       if (code === DisconnectReason.loggedOut) {
-        state.loggedOut = true
-        log.error('sessão encerrada no celular (logout). Apagando a sessão local para parear de novo.')
-        notifyBot({ event: 'connection', status: 'logged_out' })
+        log.error('sessão encerrada no celular (logout). Apagando a sessão local: rode "npm run parear" para conectar de novo.')
+        bridge.status({ status: 'logged_out' })
         await fs.rm(cfg.authDir, { recursive: true, force: true })
         state.pairingRequested = false
+      } else {
+        bridge.status({ status: 'close' })
       }
       const wait = Math.min(60_000, 2_000 * 2 ** state.reconnectAttempt++)
-      log.warn({ code, wait }, 'conexão fechada; reconectando')
-      setTimeout(() => connect().catch((err) => log.error({ err: err.message }, 'falha ao reconectar')), wait)
+      log.warn({ code, wait }, 'conexão com o WhatsApp fechada; reconectando')
+      setTimeout(() => connectWhatsApp().catch((err) => log.error({ err: err.message }, 'falha ao reconectar ao WhatsApp')), wait)
     }
   })
 
@@ -189,7 +183,7 @@ async function connect () {
       if (call.status !== 'offer') continue
       try {
         await sock.rejectCall(call.id, call.from)
-        await sendText(call.from, 'Este número é atendido por mensagens. Escreva aqui que respondemos em instantes.')
+        await deliver(call.from, { text: 'Este número é atendido por mensagens. Escreva aqui que respondemos em instantes.' }, 60)
       } catch (err) {
         log.warn({ err: err.message }, 'não consegui recusar a ligação')
       }
@@ -197,15 +191,40 @@ async function connect () {
   })
 }
 
+/** QR code no terminal (PC) ou código de 8 dígitos (celular: o mesmo aparelho não consegue ler o próprio QR). */
+async function showPairing (sock, qr) {
+  if (cfg.pairingPhone) {
+    if (state.pairingRequested || sock.authState.creds.registered) return
+    state.pairingRequested = true
+    try {
+      const code = await sock.requestPairingCode(cfg.pairingPhone)
+      const pretty = code.match(/.{1,4}/g).join('-')
+      log.info(`CÓDIGO DE PAREAMENTO: ${pretty}`)
+      log.info('No WhatsApp do número do robô: Aparelhos conectados > Conectar um aparelho > Conectar com número de telefone')
+    } catch (err) {
+      state.pairingRequested = false
+      log.error({ err: err.message }, 'falha ao pedir o código de pareamento; tente de novo ou use o QR code (sem PAIRING_PHONE)')
+    }
+    return
+  }
+  try {
+    const ascii = await QRCode.toString(qr, { type: 'terminal', small: true })
+    log.info('Escaneie o QR code abaixo em WhatsApp > Aparelhos conectados > Conectar um aparelho')
+    process.stdout.write(ascii + '\n')
+  } catch (err) {
+    log.warn({ err: err.message }, 'não consegui desenhar o QR code')
+  }
+}
+
 /** Telefone (só dígitos) de quem escreveu, resolvendo o identificador LID quando preciso. */
 async function resolvePhone (sock, key) {
   for (const jid of [key.remoteJid, key.remoteJidAlt]) {
-    if (jid && isPnUser(jid)) return digits(jidNormalizedUser(jid).split('@')[0])
+    if (jid && isPnUser(jid)) return jidNumber(jidNormalizedUser(jid))
   }
   if (key.remoteJid && isLidUser(key.remoteJid)) {
     try {
       const pn = await sock.signalRepository?.lidMapping?.getPNForLID(key.remoteJid)
-      if (pn) return digits(jidNormalizedUser(pn).split('@')[0])
+      if (pn) return jidNumber(jidNormalizedUser(pn))
     } catch { /* sem mapeamento ainda */ }
     return `lid${digits(key.remoteJid.split('@')[0])}`
   }
@@ -225,18 +244,18 @@ async function handleMessage (sock, msg) {
   const base = {
     id: msg.key.id,
     from: phone,
-    jid,
     push_name: msg.pushName || null,
     timestamp: Number(msg.messageTimestamp || Math.floor(Date.now() / 1000)),
     self: false
   }
 
   if (msg.key.fromMe) {
-    if (sentIds.has(msg.key.id)) return // eco de uma mensagem enviada pelo próprio bot
+    if (sentIds.has(msg.key.id)) return // eco de uma mensagem enviada pelo próprio robô
     if (selfChat && cfg.selfChatAdmin) {
-      base.self = true // comando digitado em "Conversar comigo" no celular da empresa
+      base.self = true // comando digitado em "Conversar comigo" no celular do robô
     } else if (!selfChat) {
-      await forwardToBot({ event: 'human_reply', ...base }) // alguém da equipe respondeu pelo celular
+      // alguém da equipe respondeu pelo celular: o robô fica quieto nessa conversa por um tempo
+      await bridge.event({ event: 'human_reply', ...base, type: 'text', text: extractText(content) })
       return
     } else {
       return
@@ -247,6 +266,7 @@ async function handleMessage (sock, msg) {
   }
 
   const payload = { event: 'message', ...base, type: 'text', text: extractText(content), caption: '', media: null }
+  let buffer = null
   const media = describeMedia(type, content, msg.key.id)
   if (media) {
     payload.type = media.kind
@@ -255,8 +275,19 @@ async function handleMessage (sock, msg) {
       payload.type = 'too_large'
       payload.media = { mimetype: media.mimetype, filename: media.filename, size: media.size }
     } else {
-      const buffer = await downloadMediaMessage(msg, 'buffer', {}, { logger: baileysLog, reuploadRequest: sock.updateMediaMessage })
-      payload.media = { mimetype: media.mimetype, filename: media.filename, size: buffer.length, base64: buffer.toString('base64') }
+      buffer = await downloadMediaMessage(msg, 'buffer', {}, { logger: baileysLog, reuploadRequest: sock.updateMediaMessage })
+      if (buffer.length > cfg.maxMediaBytes) {
+        payload.type = 'too_large'
+        buffer = null
+      }
+      payload.media = { mimetype: media.mimetype, filename: media.filename, size: buffer ? buffer.length : media.size }
+      if (buffer && cfg.localText) {
+        const pre = await localText(buffer, media.mimetype, media.filename, { lang: cfg.ocrLang }).catch((err) => {
+          log.warn({ err: err.message }, 'leitura local do arquivo falhou; o robô lê sozinho')
+          return null
+        })
+        if (pre) payload.pretext = pre
+      }
     }
   } else if (type === 'audioMessage') {
     payload.type = 'audio'
@@ -264,85 +295,11 @@ async function handleMessage (sock, msg) {
     payload.type = 'unsupported'
     payload.text = type
   }
-  await forwardToBot(payload)
+  await bridge.event(payload, buffer)
 }
 
 // ---------------------------------------------------------------------------
-// Entrega ao bot
-// ---------------------------------------------------------------------------
-
-async function forwardToBot (payload) {
-  for (let attempt = 0; attempt < 6; attempt++) {
-    try {
-      const res = await fetch(cfg.botUrl, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-gateway-token': cfg.token },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(30_000)
-      })
-      if (res.ok) return true
-      if (res.status >= 400 && res.status < 500) {
-        log.error({ status: res.status, id: payload.id }, 'o bot recusou a mensagem')
-        return false
-      }
-    } catch (err) {
-      log.warn({ err: err.message, attempt }, 'bot indisponível; tentando de novo')
-    }
-    await sleep(1_000 * 2 ** attempt)
-  }
-  await fs.appendFile(deadLetterFile, JSON.stringify({ ...payload, failed_at: new Date().toISOString() }) + '\n')
-  log.error({ id: payload.id, file: deadLetterFile }, 'mensagem guardada para reenvio manual (bot fora do ar)')
-  return false
-}
-
-function notifyBot (payload) {
-  forwardToBot(payload).catch((err) => log.error({ err: err.message, id: payload.id }, 'falha ao repassar ao bot'))
-}
-
-let replaying = false
-
-/** Reenvia ao bot as mensagens que ficaram pendentes enquanto ele estava fora do ar (o bot ignora repetidas). */
-async function replayDeadLetters () {
-  if (replaying) return
-  replaying = true
-  const batch = `${deadLetterFile}.reenvio`
-  try {
-    const leftover = await fs.access(batch).then(() => true, () => false) // lote interrompido: termina ele primeiro
-    if (!leftover) {
-      try {
-        await fs.rename(deadLetterFile, batch) // falhas novas vão para um arquivo novo
-      } catch (err) {
-        if (err.code !== 'ENOENT') throw err
-      }
-    }
-    let raw
-    try {
-      raw = await fs.readFile(batch, 'utf8')
-    } catch (err) {
-      if (err.code === 'ENOENT') return
-      throw err
-    }
-    let delivered = 0
-    const lines = raw.split('\n').filter(Boolean)
-    for (const line of lines) {
-      let payload
-      try {
-        payload = JSON.parse(line)
-      } catch {
-        continue
-      }
-      delete payload.failed_at
-      if (await forwardToBot(payload)) delivered++ // se falhar de novo, volta para o arquivo de pendentes
-    }
-    await fs.rm(batch, { force: true })
-    log.info({ total: lines.length, delivered }, 'mensagens pendentes reenviadas ao bot')
-  } finally {
-    replaying = false
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Envio (com fila por conversa, limite de taxa e pausa "digitando")
+// Envio (fila por conversa, limite por minuto e pausa "digitando")
 // ---------------------------------------------------------------------------
 
 const jidCache = new Map() // número digitado -> JID real (resolve o "nono dígito" de celulares antigos)
@@ -359,22 +316,23 @@ async function resolveTarget (to) {
   } catch {
     return jid // consulta indisponível: tenta o número como está
   }
-  if (res && res.exists === false) throw Object.assign(new Error('número sem WhatsApp'), { status: 422 })
+  if (res && res.exists === false) throw Object.assign(new Error('número sem WhatsApp'), { retryable: false })
   const real = res?.jid || jid
   jidCache.set(jid, real)
   return real
 }
 
 async function deliver (to, content, typingLength) {
-  if (!state.connected || !state.sock) throw Object.assign(new Error('WhatsApp desconectado'), { status: 503 })
+  await waitForWhatsApp(WAIT_WHATSAPP_MS)
   let jid
   try {
     jid = await resolveTarget(to)
   } catch (err) {
-    throw Object.assign(err, { status: err.status || 400 })
+    throw Object.assign(err, { retryable: err.retryable ?? false })
   }
   return sendQueue.run(jid, async () => {
     await limiter.take()
+    await waitForWhatsApp(WAIT_WHATSAPP_MS)
     const sock = state.sock
     try {
       await sock.sendPresenceUpdate('composing', jid)
@@ -389,90 +347,88 @@ async function deliver (to, content, typingLength) {
   })
 }
 
-const sendText = (to, text) => deliver(to, { text }, text.length)
+async function downloadDocument (filePath) {
+  const res = await fetch(httpUrl(cfg.botUrl, filePath), {
+    headers: { Authorization: `Bearer ${cfg.token}` },
+    signal: AbortSignal.timeout(60_000)
+  })
+  if (res.status === 404) throw Object.assign(new Error('arquivo não encontrado no robô'), { retryable: false })
+  if (!res.ok) throw Object.assign(new Error(`o robô não entregou o arquivo (HTTP ${res.status})`), { retryable: true })
+  return Buffer.from(await res.arrayBuffer())
+}
 
-// ---------------------------------------------------------------------------
-// API HTTP interna
-// ---------------------------------------------------------------------------
-
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://gateway')
+/** Mensagem da fila do robô: envia pelo WhatsApp e confirma (ou devolve o erro). Nunca envia o mesmo id duas vezes. */
+async function handleSend (frame) {
+  const id = Number(frame.id)
+  const already = sentLog.get(id)
+  if (already) return bridge.ack(id, already)
+  if (inflight.has(id)) return
+  inflight.add(id)
   try {
-    if (req.method === 'GET' && url.pathname === '/health') {
-      return sendJson(res, 200, { ok: true, connected: state.connected })
+    let waId
+    if (frame.kind === 'document') {
+      const file = await downloadDocument(frame.file || `/gateway/file/${id}`)
+      waId = await deliver(frame.to, {
+        document: file,
+        mimetype: frame.mime || 'application/pdf',
+        fileName: frame.filename || 'documento.pdf',
+        caption: frame.text || undefined
+      }, (frame.text || '').length)
+    } else {
+      const text = String(frame.text || '')
+      if (!text.trim()) throw Object.assign(new Error('mensagem vazia'), { retryable: false })
+      waId = await deliver(frame.to, { text }, text.length)
     }
-    if (!tokenMatches(req, cfg.token)) return sendJson(res, 401, { error: 'token inválido' })
-
-    if (req.method === 'GET' && url.pathname === '/status') {
-      return sendJson(res, 200, {
-        connected: state.connected,
-        me: state.me,
-        logged_out: state.loggedOut,
-        qr_available: Boolean(state.qr),
-        pairing_code: state.pairingCode,
-        last_disconnect: state.lastDisconnect,
-        started_at: state.startedAt,
-        pending_chats: sendQueue.size
-      })
-    }
-    if (req.method === 'GET' && url.pathname === '/qr') {
-      if (!state.qr) return sendJson(res, 404, { error: state.connected ? 'já conectado' : 'QR ainda não gerado' })
-      const png = await QRCode.toBuffer(state.qr, { width: 360, margin: 2 })
-      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' })
-      return res.end(png)
-    }
-    if (req.method === 'POST' && url.pathname === '/send') {
-      const body = await readJsonBody(req, cfg.maxMediaBytes * 1.5)
-      if (!body.to) return sendJson(res, 400, { error: 'informe "to"' })
-      let id
-      if (body.document) {
-        const buffer = Buffer.from(body.document.base64 || '', 'base64')
-        if (!buffer.length) return sendJson(res, 400, { error: 'documento vazio' })
-        id = await deliver(body.to, {
-          document: buffer,
-          mimetype: body.document.mimetype || 'application/pdf',
-          fileName: body.document.filename || 'documento.pdf',
-          caption: body.caption || undefined
-        }, (body.caption || '').length)
-      } else if (body.text) {
-        id = await sendText(body.to, String(body.text))
-      } else {
-        return sendJson(res, 400, { error: 'informe "text" ou "document"' })
-      }
-      return sendJson(res, 200, { id })
-    }
-    if (req.method === 'POST' && url.pathname === '/check') {
-      const body = await readJsonBody(req, 64 * 1024)
-      if (!state.connected) return sendJson(res, 503, { error: 'WhatsApp desconectado' })
-      const phones = (body.phones || []).map(digits).filter(Boolean).slice(0, 20)
-      const result = phones.length ? await state.sock.onWhatsApp(...phones) : []
-      return sendJson(res, 200, { result })
-    }
-    if (req.method === 'POST' && url.pathname === '/logout') {
-      if (state.sock) await state.sock.logout().catch(() => {})
-      return sendJson(res, 200, { ok: true })
-    }
-    return sendJson(res, 404, { error: 'rota não encontrada' })
+    await sentLog.add(id, waId)
+    bridge.ack(id, waId)
   } catch (err) {
-    log.error({ err: err.message, path: url.pathname }, 'erro na API do gateway')
-    return sendJson(res, err.status || 500, { error: err.message })
+    log.warn({ id, err: err.message }, 'não deu para enviar a mensagem')
+    bridge.nack(id, err.message, err.retryable !== false)
+  } finally {
+    inflight.delete(id)
   }
-})
+}
 
-server.listen(cfg.port, cfg.host, () => log.info({ port: cfg.port }, 'API do gateway no ar'))
-const replay = () => replayDeadLetters().catch((err) => log.error({ err: err.message }, 'falha ao reenviar pendentes'))
-setTimeout(replay, 15_000) // dá tempo de o bot subir junto
-setInterval(replay, 5 * 60_000).unref()
-connect().catch((err) => {
+/** Ao conectar, mostra no log a situação do robô e os avisos de configuração. */
+async function showRobotStatus () {
+  const res = await fetch(httpUrl(cfg.botUrl, '/health'), {
+    headers: { Authorization: `Bearer ${cfg.token}` },
+    signal: AbortSignal.timeout(20_000)
+  })
+  if (!res.ok) return
+  const body = await res.json()
+  for (const aviso of body.avisos || []) log.warn(`robô: ${aviso}`)
+  if (body.fila_envio) log.info({ fila: body.fila_envio }, 'mensagens na fila do robô')
+}
+
+// ---------------------------------------------------------------------------
+// Partida e encerramento
+// ---------------------------------------------------------------------------
+
+function shutdown (code = 0) {
+  log.info('encerrando o gateway')
+  bridge.stop()
+  try { state.sock?.end(undefined) } catch { /* já fechado */ }
+  setTimeout(() => process.exit(code), 500)
+}
+
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => shutdown(0))
+
+const pending = await events.load()
+await sentLog.load()
+for (const wa of sentLog.waIds()) sentIds.add(wa)
+if (pending) log.info({ pendentes: pending }, 'mensagens recebidas esperando o robô; vão na próxima conexão')
+
+bridge.on('send', (frame) => {
+  handleSend(frame).catch((err) => log.error({ err: err.message }, 'erro no envio'))
+})
+bridge.on('open', () => {
+  showRobotStatus().catch(() => {})
+})
+bridge.on('replaced', () => shutdown(EXIT_REPLACED))
+bridge.start()
+
+connectWhatsApp().catch((err) => {
   log.error({ err: err.message }, 'falha ao iniciar a conexão com o WhatsApp')
   process.exit(1)
 })
-
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
-    log.info('encerrando o gateway')
-    server.close()
-    try { state.sock?.end(undefined) } catch { /* já fechado */ }
-    setTimeout(() => process.exit(0), 500)
-  })
-}

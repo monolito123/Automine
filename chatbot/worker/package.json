@@ -11,7 +11,9 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "simulate": "tsx --no-warnings scripts/simulate.ts",
+    "contrato:pagina": "tsx scripts/build-contract-page.ts",
     "gen:trust": "node scripts/gen-trust.mjs",
+    "trust:atualizar": "tsx scripts/fetch-trust-roots.ts",
     "pfx": "node scripts/pfx-to-secrets.mjs"
   },
   "devDependencies": {

@@ -138,7 +138,7 @@ function list(env: Env, name: string): string[] {
 }
 
 /** URL de ping do monitor externo; inválida, o monitor fica desligado (o robô sobe mesmo assim). */
-function healthcheckUrl(url: string): string {
+export function healthcheckUrl(url: string): string {
   const u = (url || "").trim();
   if (u && !u.startsWith("https://")) {
     console.error("HEALTHCHECK_URL ignorada: precisa começar com https:// (ex.: https://hc-ping.com/<código>)");

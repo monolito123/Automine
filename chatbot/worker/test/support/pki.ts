@@ -177,8 +177,9 @@ export interface DevPki {
   trust: TrustStore;
 }
 
-export async function buildPki(): Promise<DevPki> {
-  const root = await makeCa("AC Raiz de Teste do Governo v1");
-  const intermediate = await makeCa("AC Final de Teste v1", root);
+/** `now`: data de referência da validade das ACs (o relógio simulado dos testes de conversa). */
+export async function buildPki(now = Date.now()): Promise<DevPki> {
+  const root = await makeCa("AC Raiz de Teste do Governo v1", null, now);
+  const intermediate = await makeCa("AC Final de Teste v1", root, now);
   return { root, intermediate, trust: trustFromCertificates([root.der, intermediate.der]) };
 }

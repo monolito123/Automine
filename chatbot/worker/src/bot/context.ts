@@ -1,6 +1,7 @@
 /** Serviços compartilhados pelo atendimento e o evento de entrada vindo do gateway. */
 import { lookupCnpj, type CnpjLookup } from "../cnpj";
 import { isAdminNumber, type Settings } from "../config";
+import { DEFAULT_TRUST, type TrustStore } from "../crypto/trust";
 import type { Database } from "../db/orm";
 import type { Sql } from "../db/sql";
 import type { LLMReader } from "../documents/llm";
@@ -69,6 +70,8 @@ export interface ServicesInit {
   onOutbox?: () => void;
   /** PDF → texto (toMarkdown do Workers AI), para conferir contratos regravados por outro programa */
   pdfToText?: PdfConverter | null;
+  /** raízes de confiança das assinaturas (gov.br/ICP-Brasil); os testes trocam pela cadeia de teste */
+  trust?: TrustStore;
 }
 
 export class Services {
@@ -81,6 +84,7 @@ export class Services {
   readonly state: KvState;
   onOutbox: () => void;
   readonly pdfToText: PdfConverter | null;
+  readonly trust: TrustStore;
 
   constructor(init: ServicesInit) {
     this.settings = init.settings;
@@ -92,6 +96,7 @@ export class Services {
     this.state = init.state ?? new KvState(init.db.sql);
     this.onOutbox = init.onOutbox ?? (() => undefined);
     this.pdfToText = init.pdfToText ?? null;
+    this.trust = init.trust ?? DEFAULT_TRUST;
   }
 
   /** Quem recebe os avisos: ADMIN_NUMBERS ou, sem eles, a conversa "comigo" do próprio número do robô. */

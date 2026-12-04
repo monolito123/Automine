@@ -5,6 +5,7 @@
 import packaged from "./data/ofertas.json";
 import type { CnpjLookup } from "./cnpj";
 import type { Settings } from "./config";
+import type { TrustStore } from "./crypto/trust";
 import { Services } from "./bot/context";
 import { Database } from "./db/orm";
 import type { Sql } from "./db/sql";
@@ -27,6 +28,8 @@ export interface BuildOptions {
   /** PDF → texto; padrão: toMarkdown do Workers AI, quando há o binding */
   pdfToText?: PdfConverter | null;
   onOutbox?: () => void;
+  /** raízes de confiança das assinaturas (padrão: gov.br/ICP-Brasil embutidas) */
+  trust?: TrustStore;
 }
 
 export function buildServices(settings: Settings, sql: Sql, opts: BuildOptions = {}): Services {
@@ -42,7 +45,9 @@ export function buildServices(settings: Settings, sql: Sql, opts: BuildOptions =
         ? workersAiPdfConverter(ai as Pick<Ai, "toMarkdown">)
         : null;
   const pipeline = new DocumentPipeline(settings, storage, llm, pdfToText);
-  return new Services({ settings, db, storage, pipeline, llm, lookupCnpj: opts.lookupCnpj, pdfToText, onOutbox: opts.onOutbox });
+  return new Services({
+    settings, db, storage, pipeline, llm, lookupCnpj: opts.lookupCnpj, pdfToText, onOutbox: opts.onOutbox, trust: opts.trust,
+  });
 }
 
 /** FNV-1a de 32 bits: detecta mudança de esquema ou do catálogo de ofertas sem custo de CPU relevante. */

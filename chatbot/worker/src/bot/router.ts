@@ -26,7 +26,7 @@ import * as privacy from "./privacy";
 import * as signups from "./signups";
 import * as texts from "./texts";
 
-const GATEWAY_STATUS: Record<string, string> = {
+export const GATEWAY_STATUS: Record<string, string> = {
   open: "conectado ✅",
   logged_out: "⚠️ desconectado no celular — pareie o gateway de novo (npm run parear)",
 };

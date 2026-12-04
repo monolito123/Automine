@@ -163,13 +163,13 @@ function monthLength(comp: string): number {
 }
 
 /** O mês inteiro está no extrato: movimento até o dia 6 e a partir de 5 dias antes do fim. */
-function complete(comp: string, days: number[] | null): boolean {
+export function complete(comp: string, days: number[] | null): boolean {
   if (!days || !days.length) return false;
   const last = monthLength(comp);
   return days[0]! <= 1 + COVERAGE_SLACK && days[1]! >= last - COVERAGE_SLACK;
 }
 
-interface Part {
+export interface Part {
   dias: [number, number];
   janela: [number, number];
   meio: boolean;
@@ -181,7 +181,7 @@ interface Part {
  * Extratos do mesmo mês que se sobrepõem (o período mandado de novo, completo ou corrigido) contam uma vez só:
  * fica o que cobre mais dias e, no empate, o mais recente. Partes sem sobreposição (1ª e 2ª quinzena) se somam.
  */
-function withoutOverlap(parts: Part[]): Part[] {
+export function withoutOverlap(parts: Part[]): Part[] {
   const taken: Part[] = [];
   for (const part of sortBy(parts, (p) => [-(p.dias[1] - p.dias[0]), -p.ordem])) {
     if (taken.every((t) => part.dias[1] < t.dias[0] || part.dias[0] > t.dias[1])) taken.push(part);

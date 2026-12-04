@@ -1,4 +1,5 @@
 /** Emissão do contrato, recebimento do PDF assinado no gov.br, validação e liberação do acesso. */
+import { DEFAULT_TRUST } from "../crypto/trust";
 import { businessDaysBetween } from "../calendar";
 import { VERSION } from "../contracts/clauses";
 import { renderContractPdf } from "../contracts/render";
@@ -33,7 +34,12 @@ export async function issueContract(sv: Services, s: Session, client: Client, co
   let signed = false;
   if (willSign) {
     [pdf, signed] = await presignContract(
-      pdf, { keyPem: settings.signing_key_pem, certPem: settings.signing_cert_pem, location: settings.company.cidade_foro }, code,
+      pdf,
+      {
+        keyPem: settings.signing_key_pem, certPem: settings.signing_cert_pem, location: settings.company.cidade_foro,
+        trust: sv.trust === DEFAULT_TRUST ? undefined : sv.trust,
+      },
+      code,
     );
     if (!signed) {
       // certificado falhou: refaz sem a menção à assinatura da Automine
@@ -130,6 +136,7 @@ export async function receiveSigned(sv: Services, s: Session, ev: Inbound, conta
   }
   const toText = sv.pdfToText;
   const check = await validateSignedContract(data, original, {
+    trust: sv.trust,
     expectedCpf: contact.cpf,
     expectedName: contact.name,
     contractCode: contract.code,

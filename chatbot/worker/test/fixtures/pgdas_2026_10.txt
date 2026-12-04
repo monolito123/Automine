@@ -1,0 +1,20 @@
+                         Extrato do Simples Nacional
+Período de Apuração (PA): 10/2026                    Data de abertura no CNPJ: 15/03/2015
+CNPJ Básico: 11.222.333                              Nome Empresarial: COMERCIO EXEMPLO LTDA
+Optante pelo Simples Nacional: Sim                   Regime de Apuração: Competência
+
+2) Informações da Declaração
+2.1) Discriminativo de Receitas
+Valores em reais (R$)                                              Mercado Interno   Mercado Externo        Total
+Receita Bruta do PA (RPA) - Competência                                 85.000,00              0,00    85.000,00
+Receita bruta acumulada nos doze meses anteriores ao PA (RBT12)        910.000,00              0,00   910.000,00
+Receita bruta acumulada no ano-calendário corrente (RBA)               760.000,00              0,00   760.000,00
+
+2.7) Informações da Declaração por Estabelecimento
+CNPJ Estabelecimento: 11.222.333/0001-81
+Atividade: Revenda de mercadorias, exceto para o exterior - Sem substituição tributária/tributação monofásica/antecipação com encerramento de tributação (o substituído tributário do ICMS deve utilizar essa opção)
+Receita Bruta Informada: R$ 85.000,00
+Parcela 1: 85.000,00   Faixa 4
+
+2.8) Total Geral da Empresa
+Total do Débito Declarado (exigível + suspenso) (R$)                                                   6.993,38

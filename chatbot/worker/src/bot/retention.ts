@@ -42,7 +42,7 @@ export const HOLD_KEY = "guarda";
 export const NOTICES_KEY = "guarda_avisos"; // em Client.profile
 
 /** Documentos que cada frente usa na linha de base e na medição. */
-const FRONT_KINDS: Record<string, readonly string[]> = {
+export const FRONT_KINDS: Record<string, readonly string[]> = {
   tributario: ["pgdas", "faturamento", "das", "darf", "folha", "nfe"],
   pagamentos: ["extrato_maquininha", "taxas_contratadas"],
   fornecedores: ["nfe"],

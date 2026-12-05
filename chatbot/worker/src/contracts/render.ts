@@ -288,13 +288,13 @@ export function contractBlocks(t: Terms): Block[] {
   // Anexo IV
   b.push({ kind: "break" }, h2(ANNEX_TITLES.IV));
   b.push(kvTable([
-    ["Dados tratados", plain("Dados cadastrais e de contato dos representantes; documentos fiscais, contábeis, financeiros e contratos da empresa; dados de empregados contidos em resumos de folha, quando enviados.")],
+    ["Dados tratados", plain("Dados cadastrais e de contato dos representantes; documentos fiscais, contábeis, financeiros e contratos da empresa; dados de empregados contidos em resumos de folha, quando enviados; histórico das conversas pelo canal oficial (mensagens, aprovações, contestações e avisos), com o CPF digitado na conversa guardado mascarado.")],
     ["Finalidades", plain("Identificar, negociar e medir economias; emitir demonstrativos e faturas; cumprir obrigações legais; exercer direitos.")],
     ["Bases legais (LGPD)", plain("Execução do contrato (art. 7º, V), legítimo interesse (art. 7º, IX) e cumprimento de obrigação legal (art. 7º, II).")],
     ["Suboperadores", plain(ANNEX_IV.suboperadores)],
     ["Local", plain(ANNEX_IV.local)],
     ["Segurança", plain("Arquivos cifrados em repouso (AES), acesso restrito por cliente, registro de acessos e cópias de segurança.")],
-    ["Guarda", plain("Durante o contrato. Após o término: cópias operacionais, até 30 dias; documentos de economias apresentadas e não aprovadas, 12 meses (cláusula 6.3); documentos que comprovam comissões (linha de base e medição), 5 anos contados do término ou da última fatura, o que for posterior, e enquanto houver fatura em aberto, contestação ou processo; contrato e faturas, pelo prazo legal. As cópias de segurança cifradas saem no rodízio seguinte, em até 30 dias.")],
+    ["Guarda", plain("Durante o contrato. Após o término: cópias operacionais, até 30 dias; documentos de economias apresentadas e não aprovadas, 12 meses (cláusula 6.3); documentos que comprovam comissões (linha de base e medição) e o texto do histórico das conversas, 5 anos contados do término ou da última fatura, o que for posterior, e enquanto houver fatura em aberto, contestação ou processo, ficando depois só o registro de cada mensagem (número, sentido, tipo e data); contrato e faturas, pelo prazo legal. As cópias de segurança cifradas saem no rodízio seguinte, em até 30 dias.")],
     ["Contato de privacidade", plain(a.email)],
   ]));
 

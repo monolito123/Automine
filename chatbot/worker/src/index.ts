@@ -1,9 +1,11 @@
 /**
  * Entrada do Worker. Tudo que importa acontece no Durable Object `AutomineBot` (um só, chamado "automine"):
- * o Worker só encaminha o gateway e o /health para ele e, pelo cron, garante que o alarme do robô está marcado.
+ * o Worker só encaminha o gateway e o /health para ele (pedidos sem o token param aqui) e, pelo cron, garante que o
+ * alarme do robô está marcado.
  */
 import { loadSettings } from "./config";
 import { AutomineBot, type WorkerEnv } from "./durable";
+import { gatekeep } from "./gateway/protocol";
 
 export { AutomineBot };
 
@@ -18,17 +20,17 @@ function text(body: string, status = 200): Response {
 export default {
   async fetch(request, env): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path === "/gateway" || path.startsWith("/gateway/") || path === "/health") return bot(env).fetch(request);
-    if (path === "/" || path === "") {
-      try {
-        loadSettings(env);
-      } catch (exc) {
-        console.error("configuração inválida:", exc);
-        return text("Automine: configuração inválida — veja os logs do Worker (npx wrangler tail).", 503);
-      }
-      return text("Automine — robô de WhatsApp no ar.");
+    const toBot = path === "/gateway" || path.startsWith("/gateway/") || path === "/health";
+    if (!toBot && path !== "/" && path !== "") return text("não encontrado", 404);
+    let token: string;
+    try {
+      token = loadSettings(env).gateway_token;
+    } catch (exc) {
+      console.error("configuração inválida:", exc);
+      return text("Automine: configuração inválida — veja os logs do Worker (npx wrangler tail).", 503);
     }
-    return text("não encontrado", 404);
+    if (!toBot) return text("Automine — robô de WhatsApp no ar.");
+    return (await gatekeep(request, token)) ?? bot(env).fetch(request);
   },
 
   async scheduled(_controller, env, ctx): Promise<void> {

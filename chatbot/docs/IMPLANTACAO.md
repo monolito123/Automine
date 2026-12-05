@@ -2,6 +2,8 @@
 
 Tempo: cerca de uma hora. Custo: R$ 0. Você só precisa do chip do número do robô e de um celular Android que fique na tomada.
 
+> **Situação em 05/12/2026:** o passo 1 já está feito. O robô está no ar em `https://automine-bot.automine40.workers.dev`, e o `GATEWAY_TOKEN` e a `STORAGE_KEY` do passo 2 já estão gravados (os valores foram entregues à equipe em separado). Falta o resto do passo 2 (celulares da equipe e dados da Automine), o gateway no celular do robô (passo 3) e o monitor externo (passo 5). O banco está vazio: o teste com uma empresa fictícia foi desfeito com a restauração.
+
 ## Como fica
 
 - **O robô** roda na Cloudflare, num Worker com um Durable Object, no **plano gratuito**. Ali ficam o banco, os documentos cifrados, as rotinas do dia, o contrato e as faturas. Não há servidor para alugar nem manter.

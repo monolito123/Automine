@@ -6,7 +6,7 @@
  *   O WebSocket é hibernável: parado, o objeto dorme e não conta tempo; o ping do gateway é respondido sem acordá-lo;
  * - `/gateway/file/<id>`: o gateway baixa o PDF de um documento da fila (mesmo token);
  * - `/gateway/restaurar`: volta o banco a um instante dos últimos 30 dias (`npm run restaurar` no gateway, mesmo token);
- * - `/health`: `{"ok":true}` para qualquer um; com o token, a situação completa;
+ * - `/health`: com o token, a situação completa (sem ele, o Worker responde `{"ok":true}` sem chegar aqui);
  * - `alarm()`: rotinas, monitor externo, novas tentativas de envio — sempre com o próximo alarme marcado;
  * - `wake()`: chamado pelo cron a cada 30 min, só garante que há alarme marcado.
  */

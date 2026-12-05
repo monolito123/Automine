@@ -142,3 +142,18 @@ export async function tokensMatch(given: string, expected: string): Promise<bool
   for (let i = 0; i < x.length; i++) diff |= x[i]! ^ y[i]!;
   return diff === 0;
 }
+
+/**
+ * Porteiro do Worker para os endereços do robô (`/gateway…` e `/health`): sem o token certo, a resposta sai daqui, sem
+ * acordar o Durable Object. Cada pedido ao objeto conta na cota diária do plano gratuito, a mesma das mensagens do
+ * WhatsApp; assim um curioso ou um robô de busca insistindo no endereço público não para o atendimento.
+ * Devolve `null` quando o pedido pode seguir para o robô.
+ */
+export async function gatekeep(request: Request, token: string): Promise<Response | null> {
+  const path = new URL(request.url).pathname;
+  const headers = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
+  if (await tokensMatch(bearerToken(request), token)) return null;
+  if (path === "/health") return Response.json({ ok: true }, { headers: { "cache-control": "no-store" } });
+  if (!token) return new Response("GATEWAY_TOKEN não configurado (wrangler secret put GATEWAY_TOKEN)", { status: 503, headers });
+  return new Response("token inválido", { status: 401, headers });
+}

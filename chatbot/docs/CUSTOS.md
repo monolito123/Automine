@@ -29,7 +29,7 @@ Valores da documentação oficial da Cloudflare, conferidos em dezembro de 2026.
 | Recurso | Limite gratuito | Uso do robô |
 |---|---|---|
 | Requisições ao Worker | 100 mil por dia | O gateway conecta uma vez e fica conectado; as mensagens dentro da conexão não contam como requisição ao Worker |
-| Requisições ao Durable Object (mensagens, alarmes) | 100 mil por dia | Um alarme a cada 5 minutos (288 por dia), mais uma requisição por mensagem trocada; o "ping" do gateway, a cada 30 segundos, é respondido pela Cloudflare sem acordar o robô |
+| Requisições ao Durable Object (mensagens, alarmes) | 100 mil por dia | Um alarme a cada 5 minutos (288 por dia), mais uma requisição por mensagem trocada; o "ping" do gateway, a cada 30 segundos, é respondido pela Cloudflare sem acordar o robô; pedidos sem o token param no Worker e não contam aqui |
 | Tempo do Durable Object em memória | 13 mil GB-s por dia | Cabe o dia inteiro: o objeto dorme quando não há nada a fazer |
 | Linhas lidas no banco | 5 milhões por dia | As consultas frequentes usam índices |
 | Linhas gravadas no banco | 100 mil por dia | Dezenas por mensagem, um documento grava uma linha por MB |

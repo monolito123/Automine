@@ -12,7 +12,7 @@ import * as clientFlow from "../src/bot/clientFlow";
 import { GATEWAY_STATUS } from "../src/bot/router";
 import * as texts from "../src/bot/texts";
 import * as transport from "../src/bot/transport";
-import { encodeBinaryFrame, PING, PROTOCOL_VERSION } from "../src/gateway/protocol";
+import { encodeBinaryFrame, gatekeep, PING, PROTOCOL_VERSION } from "../src/gateway/protocol";
 import { Client, Document, MessageLog, OutboxMessage } from "../src/models";
 import { DAY, MINUTE } from "../src/timeutil";
 import { ADMIN, CLIENT_CNPJ, CLIENT_WA, fixture, Harness } from "./support/harness";
@@ -567,5 +567,34 @@ describe("restauração do banco", () => {
     await expect(core.restore({ at: h.now - RESTORE_WINDOW })).rejects.toThrow("só dá para voltar até 30 dias");
     await core.restore({ at: h.now - RESTORE_WINDOW + 2 * MINUTE });
     expect(host.restarts).toHaveLength(1);
+  });
+});
+
+describe("porteiro do Worker", () => {
+  const TOKEN = "t".repeat(32);
+  const req = (path: string, headers: Record<string, string> = {}) => new Request(`https://robo.exemplo${path}`, { headers });
+  const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+  it("sem o token certo, responde sem acordar o robô", async () => {
+    const health = await gatekeep(req("/health"), TOKEN);
+    expect(health!.status).toBe(200);
+    expect(await health!.json()).toEqual({ ok: true });
+    for (const path of ["/gateway", "/gateway/file/1", "/gateway/restaurar"]) {
+      for (const headers of [{}, bearer("errado"), bearer(`${TOKEN}x`)]) {
+        const res = await gatekeep(req(path, headers), TOKEN);
+        expect(res!.status).toBe(401);
+        expect(await res!.text()).toBe("token inválido");
+      }
+    }
+    const unset = await gatekeep(req("/gateway", bearer("qualquer")), "");
+    expect(unset!.status).toBe(503);
+    expect(await unset!.text()).toContain("GATEWAY_TOKEN não configurado");
+  });
+
+  it("com o token certo, o pedido segue para o robô", async () => {
+    for (const path of ["/health", "/gateway", "/gateway/file/1", "/gateway/restaurar"]) {
+      expect(await gatekeep(req(path, bearer(TOKEN)), TOKEN)).toBeNull();
+    }
+    expect(await gatekeep(req("/gateway", { "x-gateway-token": TOKEN }), TOKEN)).toBeNull();
   });
 });

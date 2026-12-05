@@ -6,7 +6,15 @@
  * `splitlines()` também quebra em \f (fim de página do pdftotext) e `float()` aceita "1_000" mas não "0x10".
  */
 
-const WORD_BODY = "\\p{L}\\p{N}_";
+/**
+ * Letras, números e "_" (o \w do Python) nas faixas dos documentos brasileiros: ASCII, Latin-1 (À-ÿ sem × e ÷, ª, º,
+ * µ, ¹, ², ³, ¼-¾) e os blocos latinos estendidos. Em texto latino é o mesmo que \p{L}\p{N}_, mas compila dezenas de
+ * vezes mais rápido: com as classes Unicode, as expressões com \b da primeira leitura de um documento passavam dos
+ * 10 ms de CPU do plano gratuito da Cloudflare.
+ */
+export const WORD_BODY = "0-9A-Za-z_\\xaa\\xb2\\xb3\\xb5\\xb9\\xba\\xbc-\\xbe\\xc0-\\xd6\\xd8-\\xf6\\xf8-\\u02af\\u1e00-\\u1eff";
+/** Só as letras de WORD_BODY (para o `str.title()`). */
+const LETTERS = /[A-Za-z\xaa\xb5\xba\xc0-\xd6\xd8-\xf6\xf8-\u02af\u1e00-\u1eff]+/g;
 const WORD = `[${WORD_BODY}]`;
 /** Espaços do Python (`str.isspace()`, o \s do `re`): inclui \x1c-\x1f e \x85, não inclui \ufeff. */
 export const SPACE_BODY = "\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
@@ -178,7 +186,7 @@ export function pyFloatRepr(x: number): string {
 
 /** Python `str.title()` para textos simples (palavra = sequência de letras). */
 export function pyTitle(text: string): string {
-  return text.toLowerCase().replace(/\p{L}+/gu, (w) => w[0]!.toUpperCase() + w.slice(1));
+  return text.toLowerCase().replace(LETTERS, (w) => w[0]!.toUpperCase() + w.slice(1));
 }
 
 /** Data de verdade (ano 1..9999, mês e dia válidos), como `datetime.date(y, m, d)`. */

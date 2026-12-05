@@ -13,6 +13,7 @@ import {
   jidNumber,
   knownJid,
   parseRestoreTime,
+  wakeAfterRestore,
   toJid,
   typingDelayMs
 } from '../src/lib.js'
@@ -107,4 +108,23 @@ test('parseRestoreTime: horário de Brasília, ISO com fuso e datas impossíveis
     assert.equal(parseRestoreTime(bad), null, String(bad))
   }
   assert.equal(fmtBrasilia(ms), '01/12/2026 10:00')
+})
+
+test('wakeAfterRestore acorda o robô depois de agendar a restauração e espera ele voltar', async () => {
+  const waits = []
+  const wait = async (ms) => { waits.push(ms) }
+  let calls = 0
+  const back = await wakeAfterRestore(async () => {
+    calls++
+    if (calls === 1) throw new Error('reiniciando')
+    if (calls === 2) return { ok: true } // sem o token: não é a situação completa
+    return { ok: true, situacao: 'ok', banco_mb: 0 }
+  }, { wait })
+  assert.deepEqual(back, { ok: true, situacao: 'ok', banco_mb: 0 })
+  assert.deepEqual(waits, [3000, 2000, 2000])
+
+  waits.length = 0
+  const never = await wakeAfterRestore(async () => { throw new Error('fora do ar') }, { wait, tries: 3 })
+  assert.equal(never, null)
+  assert.deepEqual(waits, [3000, 2000, 2000])
 })

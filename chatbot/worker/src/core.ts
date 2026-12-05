@@ -71,7 +71,16 @@ export interface Host {
   restart(reason: string): void;
 }
 
-/** Pedido de restauração recusado (instante fora da janela, marcador inválido). */
+/** Recusa da Cloudflare em português, para quem rodou o `npm run restaurar` (e não uma página de erro 500). */
+export function restoreProblem(exc: unknown): string {
+  const msg = exc instanceof Error ? exc.message : String(exc);
+  if (/before this database existed/i.test(msg)) {
+    return "o banco ainda não existia nesse instante: escolha um horário depois da primeira conexão do gateway";
+  }
+  return `a Cloudflare recusou a restauração: ${msg}`;
+}
+
+/** Pedido de restauração recusado (instante fora da janela, marcador inválido, recusa da Cloudflare). */
 export class RestoreError extends Error {
   override name = "RestoreError";
 }
@@ -237,7 +246,10 @@ export class BotCore {
       console.error(`evento ${id} abandonado: o tratamento foi interrompido ${MAX_ATTEMPTS} vezes`);
       await recordFailure(
         this.sv, data,
-        new Error("o tratamento da mensagem foi interrompido várias vezes (tempo de processamento esgotado?)"),
+        new Error(
+          `o tratamento foi interrompido ${MAX_ATTEMPTS} vezes, provavelmente pelo limite de CPU do plano gratuito da ` +
+            "Cloudflare: veja “Quando o plano gratuito aperta” em docs/CUSTOS.md",
+        ),
       );
     } else {
       await handleEvent(this.sv, data, media);
@@ -364,9 +376,13 @@ export class BotCore {
         const now = this.sv.now();
         if (!Number.isFinite(at) || at >= now) throw new RestoreError("escolha um instante no passado");
         if (at <= now - RESTORE_WINDOW + MINUTE) throw new RestoreError("só dá para voltar até 30 dias");
-        bookmark = await this.host.bookmarkForTime(at);
+        bookmark = await this.host.bookmarkForTime(at).catch((exc: unknown) => {
+          throw new RestoreError(restoreProblem(exc));
+        });
       }
-      const undo = await this.host.restoreOnNextSession(bookmark);
+      const undo = await this.host.restoreOnNextSession(bookmark).catch((exc: unknown) => {
+        throw new RestoreError(restoreProblem(exc));
+      });
       console.warn(`restauração do banco agendada (marcador ${bookmark}); para desfazer, volte ao marcador ${undo}`);
       for (const ws of this.host.sockets()) safeClose(ws, CLOSE_RESTORING, "robô reiniciando (restauração do banco)");
       this.host.restart("restauração do banco");

@@ -3,6 +3,7 @@
  * leitura segue o leitor do CPython (dialeto excel com o separador escolhido), inclusive nos casos de erro.
  */
 import { clip } from "../util";
+import { WORD_BODY } from "./pyre";
 
 export class CsvError extends Error {
   constructor(message: string) {
@@ -11,7 +12,7 @@ export class CsvError extends Error {
   }
 }
 
-const NOT_WORD = "[^\\p{L}\\p{N}_\\n\"']";
+const NOT_WORD = `[^${WORD_BODY}\\n"']`;
 const BODY = "(?:\\k<quote>{2}|(?!\\k<quote>)[\\s\\S])*";
 const QUOTE_PATTERNS = [
   `(?<delim>${NOT_WORD})(?<space> ?)(?<quote>["'])${BODY}\\k<quote>\\k<delim>`, // ,"...",

@@ -30,7 +30,7 @@ function bought(price: number, opts: { qty?: number; day?: string; unit?: string
 
 function peer(company: number, price: number, opts: { uf?: string; unit?: string; day?: DateStr; supplier?: string; cnpj?: string } = {}): J {
   return {
-    client_id: company, unit: opts.unit ?? "cx", unit_price: price, quantity: 50.0, supplier_cnpj: opts.cnpj ?? "12345678000195",
+    client_id: company, unit: opts.unit ?? "cx", unit_price: price, quantity: 50.0, supplier_cnpj: opts.cnpj ?? "98765432000279",
     supplier_name: opts.supplier ?? "ATACADO REGIONAL", uf: opts.uf ?? "SP", issued_on: opts.day ?? "2026-11-10",
   };
 }

@@ -8,10 +8,16 @@ const PY_SPACE_CLASS = "[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u
 const PY_SPACES = new RegExp(`${PY_SPACE_CLASS}+`, "gu");
 const PY_EDGES = new RegExp(`^${PY_SPACE_CLASS}+|${PY_SPACE_CLASS}+$`, "gu");
 
+/**
+ * Acentos soltos pelo NFKD: os blocos de marcas combinantes. Em texto latino é o mesmo que \p{M}, sem o custo de
+ * compilar a classe Unicode na primeira mensagem (conta para o limite de CPU do Worker).
+ */
+export const MARKS = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g;
+
 /** Minúsculas, sem acentos e com espaços simples (para comparar palavras-chave). */
 export function normalize(text: string | null | undefined): string {
   if (!text) return "";
-  const t = text.normalize("NFKD").replace(/\p{M}/gu, "");
+  const t = text.normalize("NFKD").replace(MARKS, "");
   // espaços do Python (str.isspace): \x1c-\x1f e \x85 contam, \ufeff não
   return t.toLowerCase().replace(PY_SPACES, " ").replace(PY_EDGES, "");
 }

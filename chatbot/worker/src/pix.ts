@@ -3,8 +3,7 @@ import { fmtFixed, utf8 } from "./util";
 
 function ascii(text: string): string {
   return (text ?? "")
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
+    .normalize("NFKD") // os acentos soltos saem junto com o resto que não é ASCII
     .replace(/[^\x00-\x7f]/g, "");
 }
 

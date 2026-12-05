@@ -6,6 +6,7 @@
  * O texto codificado é uma string em que cada caractere é um byte (0 a 255): assim a diagramação mede e corta sem
  * criar vetores de bytes por palavra, e o conteúdo da página vira bytes uma única vez no fim.
  */
+import { MARKS } from "../util";
 
 const HIGH: Record<number, number> = {
   0x80: 0x20ac, 0x82: 0x201a, 0x83: 0x0192, 0x84: 0x201e, 0x85: 0x2026, 0x86: 0x2020, 0x87: 0x2021, 0x88: 0x02c6,
@@ -78,7 +79,7 @@ export function toWinAnsi(text: string, supported: (code: number) => boolean): s
       for (const c of sub) push(c, depth + 1);
       return;
     }
-    const base = ch.normalize("NFKD").replace(/\p{M}/gu, "");
+    const base = ch.normalize("NFKD").replace(MARKS, "");
     if (base && base !== ch) {
       for (const c of base) push(c, depth + 1);
       return;

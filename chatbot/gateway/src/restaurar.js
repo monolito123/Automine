@@ -9,7 +9,7 @@ import readline from 'node:readline/promises'
 
 import { httpUrl } from './bridge.js'
 import { configProblems, loadConfig } from './config.js'
-import { fmtBrasilia, parseRestoreTime } from './lib.js'
+import { fmtBrasilia, parseRestoreTime, wakeAfterRestore } from './lib.js'
 
 const args = process.argv.slice(2)
 const yes = args.includes('--sim')
@@ -69,11 +69,27 @@ try {
   process.exit(1)
 }
 if (!res.ok) {
-  console.error(`✗ o robô recusou (${res.status}): ${(await res.text()).slice(0, 300)}`)
+  const why = (await res.text()).trim()
+  // erro inesperado do Worker vem como página HTML da Cloudflare: o detalhe fica no log (npx wrangler tail)
+  const detail = /^<(!doctype|html)/i.test(why) ? 'erro interno do robô; veja o log com npx wrangler tail' : why.slice(0, 300)
+  console.error(`✗ o robô recusou (${res.status}): ${detail}`)
   process.exit(1)
 }
 const done = await res.json()
-console.log('✓ Restauração agendada: o robô reinicia em alguns segundos.')
+console.log('✓ Restauração agendada. Acordando o robô para aplicá-la…')
+const status = await wakeAfterRestore(async () => {
+  const health = await fetch(httpUrl(cfg.botUrl, '/health'), {
+    headers: { Authorization: `Bearer ${cfg.token}` },
+    signal: AbortSignal.timeout(15_000)
+  })
+  return health.json()
+})
+if (status) {
+  console.log(`✓ Robô de volta, já restaurado: ${status.situacao}`)
+  console.log(`  WhatsApp: ${status.gateway}${status.banco_mb !== undefined ? ` · banco com ${status.banco_mb} MB` : ''}`)
+} else {
+  console.log('⚠ O robô ainda não respondeu. A restauração vale quando ele acordar: em até 5 minutos ou quando o gateway reconectar.')
+  console.log('  Antes de restaurar de novo, confira com: npm run status')
+}
 console.log('  Para desfazer, guarde este comando:')
 console.log(`  npm run restaurar -- --desfazer ${done.desfazer}`)
-console.log('  Depois confira com: npm run status')

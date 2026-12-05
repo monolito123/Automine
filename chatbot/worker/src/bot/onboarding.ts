@@ -263,7 +263,7 @@ function allCase(text: string, upper: boolean): boolean {
 function aguardandoNome(_sv: Services, s: Session, _ev: Inbound, contact: Contact, client: Client | null, text: string): void {
   const name = clip(text.replace(/\n/g, " ").split(/\s+/).filter(Boolean).join(" "), 160);
   const words = name.split(" ").filter((w) => [...w].length > 1);
-  if (words.length < 2 || /\p{Nd}/u.test(name)) {
+  if (words.length < 2 || /\d/.test(name)) {
     say(s, contact.wa_id, "Preciso do seu *nome completo* (nome e sobrenome), como no documento.");
     return;
   }

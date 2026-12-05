@@ -5,12 +5,13 @@ import { renderContractPdf } from "../src/contracts/render";
 import { loadSigner, presignContract, signPdf, type PdfSigner } from "../src/contracts/signing";
 import { buildTerms, type Terms } from "../src/contracts/terms";
 import { decide, namesMatch, RECUSADA, REVISAR, VALIDADA, validateSignedContract } from "../src/contracts/validation";
+import { parseExact } from "../src/crypto/asn1";
 import { checkSignedData, parseSignedData } from "../src/crypto/cms";
 import { DEFAULT_TRUST, trustFromCertificates, validatePath } from "../src/crypto/trust";
 import { certIdentity, parseCertificate } from "../src/crypto/x509";
 import { findSignatures, modificationAfter, parsePdfDate, PdfName, PdfReader } from "../src/pdf/read";
 import { IncrementalUpdate } from "../src/pdf/update";
-import { base64ToBytes } from "../src/util";
+import { base64ToBytes, bytesToBase64 } from "../src/util";
 import { buildPki, certPem, keyPem, makePerson, type DevPki, type PersonOptions } from "./support/pki";
 
 const CLIENT_CPF = "52998224725"; // CPF válido de exemplo (gerado, não pertence a ninguém)
@@ -298,6 +299,20 @@ describe("cadeia de confiança embutida (gov.br + ICP-Brasil)", () => {
     expect(found).toBeGreaterThan(100);
   });
 
+  it("acha o emissor pelo nome canônico quando o nome em DER vem com outra codificação", async () => {
+    const person = await makePerson(pki.intermediate, "FULANO DE TAL", CLIENT_CPF);
+    const exact = trustFromCertificates([pki.root.der, pki.intermediate.der]);
+    // a AC intermediária guardada com o nome em PrintableString e sem identificador de chave: o índice exato não acha
+    const store = {
+      entries: exact.entries.map((e) => (e.root ? e : { ...e, ski: "", subject: printableName(e.subject) })),
+    };
+    expect(store.entries.find((e) => !e.root)!.subject).not.toBe(exact.entries.find((e) => !e.root)!.subject);
+    const res = await validatePath(parseCertificate(person.der), [], store);
+    expect(res.problems).toEqual([]);
+    expect(res.trusted).toBe(true);
+    expect(res.path.length).toBe(3);
+  });
+
   it("a cadeia do gov.br é reconhecida como gov.br", async () => {
     const final = DEFAULT_TRUST.entries.find((e) => e.cn === "AC Final do Governo Federal do Brasil v1")!;
     const res = await validatePath(parseCertificate(base64ToBytes(final.der)), [], DEFAULT_TRUST);
@@ -305,6 +320,19 @@ describe("cadeia de confiança embutida (gov.br + ICP-Brasil)", () => {
     expect(res.govbr).toBe(true);
   });
 });
+
+/** O mesmo nome em DER (base64) com os textos em PrintableString no lugar de UTF8String: outra codificação. */
+function printableName(b64: string): string {
+  const der = base64ToBytes(b64);
+  const name = parseExact(der);
+  for (const rdn of name.children) {
+    for (const atv of rdn.children) {
+      const value = atv.children[1]!;
+      if (der[value.start] === 0x0c) der[value.start] = 0x13;
+    }
+  }
+  return bytesToBase64(der);
+}
 
 /** PDF mínimo de uma página com xref em fluxo (como os salvos por alguns assinadores e editores). */
 function xrefStreamPdf(text: string): Uint8Array {

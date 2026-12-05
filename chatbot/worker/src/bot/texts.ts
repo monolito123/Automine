@@ -23,7 +23,7 @@ export function privacy(keepDays: number): string {
   );
 }
 
-export const ASK_CNPJ_AGAIN = "Não reconheci esse CNPJ 🤔 Envie os 14 caracteres, com ou sem pontuação (ex.: 12.345.678/0001-95).";
+export const ASK_CNPJ_AGAIN = "Não reconheci esse CNPJ 🤔 Envie os 14 caracteres, com ou sem pontuação (ex.: 00.000.000/0000-00).";
 export const ASK_NAME = "Perfeito! Qual é o seu *nome completo*? Ele vai no contrato como representante da empresa.";
 export function askCpf(nome: string): string {
   return (

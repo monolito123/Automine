@@ -549,6 +549,20 @@ describe("restauração do banco", () => {
     expect(ws.closed).toBeNull();
   });
 
+  it("explica a recusa da Cloudflare em vez de devolver erro 500", async () => {
+    const ws = await connect();
+    vi.spyOn(host, "bookmarkForTime").mockRejectedValueOnce(new Error("Requested time is before this database existed."));
+    await expect(core.restore({ at: h.now - DAY })).rejects.toThrow(
+      new RestoreError("o banco ainda não existia nesse instante: escolha um horário depois da primeira conexão do gateway"),
+    );
+    vi.spyOn(host, "restoreOnNextSession").mockRejectedValueOnce(new Error("Invalid bookmark"));
+    await expect(core.restore({ bookmark: "0000007b-ffffffffffff-00001538-0c3e87bb37b3db5c" })).rejects.toThrow(
+      new RestoreError("a Cloudflare recusou a restauração: Invalid bookmark"),
+    );
+    expect(host.restarts).toEqual([]);
+    expect(ws.closed).toBeNull();
+  });
+
   it("recusa o limite de 30 dias", async () => {
     await expect(core.restore({ at: h.now - RESTORE_WINDOW })).rejects.toThrow("só dá para voltar até 30 dias");
     await core.restore({ at: h.now - RESTORE_WINDOW + 2 * MINUTE });

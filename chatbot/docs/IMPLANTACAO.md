@@ -218,11 +218,13 @@ O sinal leva só o estado técnico, como "WhatsApp: desconectado" ou o número d
 npm run restaurar -- "2026-12-01 10:00"
 ```
 
-O horário é o de Brasília. O comando pede confirmação, e o robô reinicia em segundos. **Tudo o que aconteceu depois do instante escolhido some**, inclusive mensagens já respondidas. Use só em emergência. No fim, o comando mostra como desfazer a restauração, com um marcador. Guarde esse comando:
+O horário é o de Brasília. O comando pede confirmação, reinicia o robô e mostra a situação dele já restaurado. **Tudo o que aconteceu depois do instante escolhido some**, inclusive mensagens já respondidas. Use só em emergência. No fim, o comando mostra como desfazer a restauração, com um marcador. Guarde esse comando:
 
 ```bash
 npm run restaurar -- --desfazer MARCADOR
 ```
+
+A Cloudflare só aplica a restauração quando o robô volta a rodar, e o comando o acorda logo em seguida. Se ele avisar que o robô ainda não respondeu, rode `npm run status` antes de restaurar de novo: um instante escolhido antes de o robô voltar ainda tem o banco sem a primeira restauração.
 
 - **A `STORAGE_KEY` é insubstituível:** sem ela, os documentos guardados não abrem, nem depois de uma restauração. Guarde-a num cofre de senhas.
 - **Fora da Cloudflare:** os contratos assinados e os documentos que precisam de conferência chegam ao WhatsApp da equipe (`ADMIN_FORWARD_DOCS`). Uma exportação completa do banco para fora da Cloudflare ainda não existe (veja [MELHORIAS.md](MELHORIAS.md)).

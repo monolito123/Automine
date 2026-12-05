@@ -5,7 +5,8 @@
  */
 import { TRUST_CERTS, type TrustEntry } from "./trust.generated";
 import { verifySignature } from "./verify";
-import { parseCertificate, selfIssued, SUPPORTED_CRITICAL, nameText, type Certificate } from "./x509";
+import { parseExact } from "./asn1";
+import { parseCertificate, parseName, selfIssued, SUPPORTED_CRITICAL, nameText, type Certificate } from "./x509";
 import { base64ToBytes, bytesToBase64, normalize } from "../util";
 
 export interface TrustStore {
@@ -29,7 +30,8 @@ export function trustFromCertificates(certs: Uint8Array[]): TrustStore {
 interface Indexed {
   bySubject: Map<string, TrustEntry[]>;
   bySki: Map<string, TrustEntry[]>;
-  byName: Map<string, Certificate[]> | null;
+  /** nome canônico → entradas; montado só com os nomes em DER, sem decodificar os certificados */
+  byName: Map<string, TrustEntry[]> | null;
   parsed: Map<TrustEntry, Certificate>;
 }
 
@@ -59,6 +61,15 @@ function parsedEntry(idx: Indexed, e: TrustEntry): Certificate | null {
   return idx.parsed.get(e) ?? null;
 }
 
+/** Nome canônico do titular a partir do nome em DER guardado na entrada (sem decodificar o certificado). */
+function subjectKey(e: TrustEntry): string | null {
+  try {
+    return parseName(parseExact(base64ToBytes(e.subject))).key;
+  } catch {
+    return null;
+  }
+}
+
 const sameCert = (a: Certificate, b: Certificate): boolean => a.der.length === b.der.length && bytesToBase64(a.der) === bytesToBase64(b.der);
 
 export interface PathResult {
@@ -84,13 +95,15 @@ function issuerCandidates(cert: Certificate, store: TrustStore, extra: Certifica
   for (const e of fromStore) push(parsedEntry(idx, e), e.root);
   if (!fromStore.length) {
     if (!idx.byName) {
+      // emissor fora do índice exato (nome com outra codificação, ou AC desconhecida): compara pelo nome canônico.
+      // Decodificar os ~180 certificados embutidos custava mais que o limite de CPU do plano gratuito.
       idx.byName = new Map();
       for (const e of store.entries) {
-        const c = parsedEntry(idx, e);
-        if (c) idx.byName.set(c.subject.key, [...(idx.byName.get(c.subject.key) ?? []), c]);
+        const key = subjectKey(e);
+        if (key !== null) idx.byName.set(key, [...(idx.byName.get(key) ?? []), e]);
       }
     }
-    for (const c of idx.byName.get(cert.issuer.key) ?? []) push(c, store.entries.some((e) => e.root && idx.parsed.get(e) === c));
+    for (const e of idx.byName.get(cert.issuer.key) ?? []) push(parsedEntry(idx, e), e.root);
   }
   for (const c of extra) {
     if (c.subject.key !== cert.issuer.key) continue;

@@ -49,9 +49,19 @@ O banco guarda clientes, conversas e os documentos cifrados. Cada documento ocup
 
 ### Quando o plano gratuito aperta
 
-No plano gratuito, cada tarefa tem pouco tempo de processamento. As tarefas mais pesadas são gerar o PDF do contrato, conferir uma assinatura gov.br e ler uma planilha grande. O robô faz uma tarefa pesada por vez. Se a Cloudflare interromper uma tarefa, o robô tenta de novo até 3 vezes. Se falhar nas três, o cliente recebe uma mensagem de erro e a equipe é avisada.
+No plano gratuito, cada tarefa tem 10 ms de CPU, e a Cloudflare tolera estouros ocasionais. Medições no robô publicado, num teste de ponta a ponta em dezembro de 2026:
 
-Se isso acontecer com frequência, passe para o **Workers Paid**:
+| Tarefa | CPU por vez | Frequência |
+|---|---|---|
+| Mensagem comum da conversa | 0 a 6 ms | toda mensagem |
+| Ler um documento (PGDAS, DAS, conta de luz, extrato da maquininha, OFX, NF-e) | 3 a 8 ms | cada documento |
+| Análise completa com 10 economias | 16 ms | uma vez por mês por cliente |
+| Conferir a assinatura gov.br | 19 ms | uma vez por cliente |
+| Gerar o PDF do contrato | 25 a 31 ms | uma vez por cliente |
+
+Todas terminaram sem interrupção. As que passam de 10 ms são raras: uma vez por cliente ou por mês. Planilhas grandes e fotos lidas pela IA também podem passar. O robô faz uma tarefa pesada por vez. Se a Cloudflare interromper uma tarefa, o robô tenta de novo até 3 vezes. Se falhar nas três, o cliente recebe uma mensagem de erro, e a equipe recebe um aviso urgente que cita esta seção.
+
+Se esse aviso aparecer, ou se o registro do Worker (`npx wrangler tail`, ou os logs do Worker no painel da Cloudflare) mostrar tarefas com resultado `exceededCpu`, passe para o **Workers Paid**:
 
 - custa **US$ 5 por mês** e inclui 10 milhões de requisições, 1 milhão de requisições ao Durable Object e 400 mil GB-s por mês;
 - cada tarefa pode usar até 30 segundos de CPU;

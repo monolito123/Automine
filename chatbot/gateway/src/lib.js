@@ -189,3 +189,23 @@ export function parseRestoreTime (text) {
   }
   return null
 }
+
+/**
+ * A Cloudflare só aplica a restauração quando o robô volta a rodar. Sem o gateway conectado, isso podia levar até
+ * 5 minutos (o próximo alarme), e uma segunda restauração para um instante desse intervalo partiria do banco ainda
+ * sem a primeira. `ask` consulta o /health: o robô reinicia 1 s depois de agendar, e a primeira consulta depois disso
+ * o acorda já restaurado. Devolve a situação dele, ou null se não respondeu.
+ */
+export async function wakeAfterRestore (ask, { tries = 5, firstWaitMs = 3000, betweenMs = 2000, wait = sleep } = {}) {
+  await wait(firstWaitMs)
+  for (let i = 1; i <= tries; i++) {
+    try {
+      const body = await ask()
+      if (body && body.situacao !== undefined) return body
+    } catch {
+      // ainda reiniciando: tenta de novo
+    }
+    if (i < tries) await wait(betweenMs)
+  }
+  return null
+}

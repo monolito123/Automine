@@ -5,6 +5,7 @@
  * - `/gateway`: o gateway (celular com Termux ou PC) abre um WebSocket de saída com `Authorization: Bearer <token>`.
  *   O WebSocket é hibernável: parado, o objeto dorme e não conta tempo; o ping do gateway é respondido sem acordá-lo;
  * - `/gateway/file/<id>`: o gateway baixa o PDF de um documento da fila (mesmo token);
+ * - `/gateway/restaurar`: volta o banco a um instante dos últimos 30 dias (`npm run restaurar` no gateway, mesmo token);
  * - `/health`: `{"ok":true}` para qualquer um; com o token, a situação completa;
  * - `alarm()`: rotinas, monitor externo, novas tentativas de envio — sempre com o próximo alarme marcado;
  * - `wake()`: chamado pelo cron a cada 30 min, só garante que há alarme marcado.
@@ -12,7 +13,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { buildServices, setupDatabase, type AiLike } from "./app";
 import { loadSettings } from "./config";
-import { BotCore, MIN_WAKE, type GatewaySocket, type Host } from "./core";
+import { BotCore, MIN_WAKE, RestoreError, type GatewaySocket, type Host } from "./core";
 import { DurableSql } from "./db/sql";
 import { PING, PONG, bearerToken } from "./gateway/protocol";
 
@@ -47,6 +48,10 @@ export class AutomineBot extends DurableObject<WorkerEnv> {
       getAlarm: () => ctx.storage.getAlarm(),
       setAlarm: (at) => ctx.storage.setAlarm(at),
       sync: () => ctx.storage.sync(),
+      bookmarkForTime: (at) => ctx.storage.getBookmarkForTime(at),
+      restoreOnNextSession: (bookmark) => ctx.storage.onNextSessionRestoreBookmark(bookmark),
+      // depois da resposta: o abort reinicia o objeto, que volta já restaurado
+      restart: (reason) => void setTimeout(() => ctx.abort(reason), 1000),
     };
     this.#core = new BotCore(sv, host);
     // o ping do gateway é respondido pela própria Cloudflare, sem acordar o objeto (e sem contar tempo)
@@ -60,6 +65,7 @@ export class AutomineBot extends DurableObject<WorkerEnv> {
   override async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === "/gateway") return this.#acceptGateway(request);
+    if (path === "/gateway/restaurar") return this.#restore(request);
     if (path.startsWith("/gateway/file/")) return this.#serveFile(request, path.slice("/gateway/file/".length));
     if (path === "/health") return this.#health(request);
     return text("não encontrado", 404);
@@ -93,6 +99,27 @@ export class AutomineBot extends DurableObject<WorkerEnv> {
         "cache-control": "no-store",
       },
     });
+  }
+
+  async #restore(request: Request): Promise<Response> {
+    if (!(await this.#core.authorized(bearerToken(request)))) return text("token inválido", 401);
+    if (request.method !== "POST") return text("use POST", 405);
+    let body: { quando?: unknown; marcador?: unknown };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return text("corpo JSON inválido", 400);
+    }
+    try {
+      const done = await this.#core.restore({
+        at: typeof body.quando === "number" ? body.quando : undefined,
+        bookmark: typeof body.marcador === "string" ? body.marcador : undefined,
+      });
+      return Response.json({ ok: true, marcador: done.bookmark, desfazer: done.undo }, { headers: { "cache-control": "no-store" } });
+    } catch (exc) {
+      if (exc instanceof RestoreError) return text(exc.message, 400);
+      throw exc;
+    }
   }
 
   async #health(request: Request): Promise<Response> {

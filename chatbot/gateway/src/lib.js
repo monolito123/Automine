@@ -159,3 +159,33 @@ export function describeMedia (type, content, messageId) {
   }
   return null
 }
+
+// ------------------------------------------------------------------ restauração do banco (npm run restaurar)
+
+const BRASILIA_OFFSET_MS = 3 * 3600_000 // sem horário de verão desde 2019
+
+/** Instante em ms como "dd/mm/aaaa hh:mm" no horário de Brasília. */
+export function fmtBrasilia (ms) {
+  const iso = new Date(ms - BRASILIA_OFFSET_MS).toISOString()
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)} ${iso.slice(11, 16)}`
+}
+
+/**
+ * Instante pedido para a restauração: "AAAA-MM-DD HH:MM" ou "AAAA-MM-DD" (horário de Brasília) ou ISO 8601 com fuso
+ * ("2026-12-01T13:00:00Z"). Devolve ms desde 1970, ou null se a data não existe.
+ */
+export function parseRestoreTime (text) {
+  const t = String(text ?? '').trim()
+  const local = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?$/.exec(t)
+  if (local) {
+    const [, y, mo, d, h = '00', mi = '00'] = local
+    const ms = Date.parse(`${y}-${mo}-${d}T${h}:${mi}:00-03:00`)
+    // o Date aceita 30/02 e passa para março: confere que a data volta igual
+    return Number.isFinite(ms) && fmtBrasilia(ms) === `${d}/${mo}/${y} ${h}:${mi}` ? ms : null
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(t)) {
+    const ms = Date.parse(t)
+    return Number.isFinite(ms) ? ms : null
+  }
+  return null
+}

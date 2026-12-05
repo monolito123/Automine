@@ -10,6 +10,8 @@ import { Database } from "../src/db/orm";
 import { Client, Contact, migrate, nextCode, runOnce } from "../src/models";
 import { create } from "../src/db/orm";
 import { NodeSql } from "./support/sqlite";
+import { storageUsage } from "../src/storage";
+import type { Sql } from "../src/db/sql";
 import { clock, localDate, localToUtc, fmtDatetime, addMonths, weekday } from "../src/timeutil";
 
 type G = Record<string, unknown[]>;
@@ -172,5 +174,25 @@ describe("camada de dados", () => {
       expect(c.created_at).toBe(Date.UTC(2026, 11, 2, 13));
     });
     clock.now = () => Date.now();
+  });
+});
+
+describe("espaço do banco", () => {
+  const sized = (bytes: number) => ({ size: () => bytes }) as unknown as Sql;
+
+  it("avisa a partir de 80% do limite do plano", () => {
+    expect(storageUsage(sized(120_000_000), 1000)).toEqual({ mb: 120, pct: 12, warning: null });
+    const near = storageUsage(sized(850_400_000), 1000);
+    expect(near.warning).toBe(
+      "banco com 850 MB de 1000 MB (85%): cheio, o robô para de gravar — veja docs/CUSTOS.md (armazenamento)",
+    );
+    expect(storageUsage(sized(850_400_000), 10_000).warning).toBeNull(); // Workers Paid: 10 GB por objeto
+  });
+
+  it("tamanho real do SQLite", () => {
+    const sql = new NodeSql();
+    sql.run("CREATE TABLE t (x BLOB)");
+    sql.run("INSERT INTO t VALUES (?)", new Uint8Array(2_000_000));
+    expect(storageUsage(sql, 1000).mb).toBeGreaterThan(2);
   });
 });

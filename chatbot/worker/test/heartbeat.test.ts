@@ -179,5 +179,7 @@ it("URL inválida do monitor é ignorada, sem derrubar o robô", async () => {
   expect(healthcheckUrl("http://hc-ping.com/abc")).toBe(""); // o robô sobe; o monitor fica desligado
   expect(errors.mock.calls.some((c) => String(c[0]).includes("HEALTHCHECK_URL ignorada: precisa começar com https://"))).toBe(true);
   const plain = await Harness.create({ env: { HEALTHCHECK_URL: "http://hc-ping.com/abc" } });
-  expect(textsTo(await plain.send(ADMIN, "/status"), ADMIN)).toContain("Monitor externo: desligado");
+  const status = textsTo(await plain.send(ADMIN, "/status"), ADMIN);
+  expect(status).toContain("Monitor externo: desligado");
+  expect(status).toContain("Armazenamento: 0 MB de 1000 MB (0%)"); // limite do plano gratuito (STORAGE_LIMIT_MB)
 });

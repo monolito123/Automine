@@ -23,6 +23,7 @@ import {
   FrameError, PROTOCOL_VERSION, parseBinaryFrame, parseTextFrame, sendFrame, tokensMatch, type BotFrame, type GatewayFrame,
 } from "./gateway/protocol";
 import { OutboxMessage } from "./models";
+import { storageUsage } from "./storage";
 import { DAY, MINUTE, type Ts } from "./timeutil";
 import { clip } from "./util";
 
@@ -41,6 +42,10 @@ export const STALE_GATEWAY = 3 * MINUTE;
 /** O gateway pode baixar o arquivo de um documento até um dia depois de enviado. */
 export const FILE_TTL = DAY;
 const ATTEMPTS_TTL = 2 * DAY;
+/** Até quando dá para voltar o banco no tempo (recuperação do Durable Object, PITR). */
+export const RESTORE_WINDOW = 30 * DAY;
+/** Código de fechamento que avisa o gateway da reinicialização depois de uma restauração. */
+export const CLOSE_RESTORING = 4003;
 
 /** Conexão do gateway (WebSocket hibernável no Durable Object; objeto falso nos testes). */
 export interface GatewaySocket {
@@ -58,6 +63,17 @@ export interface Host {
   setAlarm(at: number): Promise<void>;
   /** espera as gravações chegarem ao disco */
   sync(): Promise<void>;
+  /** marcador do banco num instante dos últimos 30 dias (recuperação do Durable Object) */
+  bookmarkForTime(at: number): Promise<string>;
+  /** agenda a volta ao marcador no próximo início e devolve o marcador que desfaz a volta */
+  restoreOnNextSession(bookmark: string): Promise<string>;
+  /** reinicia o objeto logo depois da resposta (é o que aplica a restauração) */
+  restart(reason: string): void;
+}
+
+/** Pedido de restauração recusado (instante fora da janela, marcador inválido). */
+export class RestoreError extends Error {
+  override name = "RestoreError";
 }
 
 export interface GatewayFile {
@@ -333,12 +349,38 @@ export class BotCore {
     });
   }
 
+  /**
+   * Volta o robô inteiro (banco e documentos) a um instante dos últimos 30 dias, para desfazer um erro grave; tudo o
+   * que veio depois some. O marcador devolvido em `undo` desfaz a restauração. Usado pelo `npm run restaurar` do gateway.
+   */
+  restore(target: { at?: number; bookmark?: string }): Promise<{ bookmark: string; undo: string }> {
+    return this.exclusive(async () => {
+      let bookmark: string;
+      if (target.bookmark !== undefined) {
+        if (!/^[0-9A-Za-z][0-9A-Za-z-]{10,200}$/.test(target.bookmark)) throw new RestoreError("marcador inválido");
+        bookmark = target.bookmark;
+      } else {
+        const at = Number(target.at);
+        const now = this.sv.now();
+        if (!Number.isFinite(at) || at >= now) throw new RestoreError("escolha um instante no passado");
+        if (at <= now - RESTORE_WINDOW + MINUTE) throw new RestoreError("só dá para voltar até 30 dias");
+        bookmark = await this.host.bookmarkForTime(at);
+      }
+      const undo = await this.host.restoreOnNextSession(bookmark);
+      console.warn(`restauração do banco agendada (marcador ${bookmark}); para desfazer, volte ao marcador ${undo}`);
+      for (const ws of this.host.sockets()) safeClose(ws, CLOSE_RESTORING, "robô reiniciando (restauração do banco)");
+      this.host.restart("restauração do banco");
+      return { bookmark, undo };
+    });
+  }
+
   /** Situação do robô para o gateway (`npm run status`) e para quem tem o token. */
   status(): Promise<Record<string, unknown>> {
     return this.exclusive(async () => {
       const [healthy, why] = await heartbeat.health(this.sv);
       const pending = await this.sv.db.session((s) => transport.pendingCount(s));
       const st = this.sv.state;
+      const disk = storageUsage(this.sv.db.sql, this.sv.settings.storage_limit_mb);
       return {
         ok: healthy,
         situacao: why,
@@ -348,7 +390,8 @@ export class BotCore {
         numero: st.get("me") ?? null,
         fila_envio: pending,
         monitor: this.sv.settings.healthcheck_url ? (st.get("heartbeat_note") ?? "aguardando o primeiro sinal") : "desligado",
-        avisos: configWarnings(this.sv.settings, this.sv.llm !== null),
+        banco_mb: Math.round(disk.mb),
+        avisos: [...configWarnings(this.sv.settings, this.sv.llm !== null), ...(disk.warning ? [disk.warning] : [])],
       };
     });
   }

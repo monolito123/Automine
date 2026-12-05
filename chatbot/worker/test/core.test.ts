@@ -4,7 +4,10 @@
  * versão em Python (o gateway agora conecta no robô, e não o contrário).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BotCore, FILE_TTL, IDLE_WAKE, MAX_ATTEMPTS, MIN_WAKE, STALE_GATEWAY, type GatewaySocket, type Host } from "../src/core";
+import {
+  BotCore, CLOSE_RESTORING, FILE_TTL, IDLE_WAKE, MAX_ATTEMPTS, MIN_WAKE, RESTORE_WINDOW, RestoreError, STALE_GATEWAY,
+  type GatewaySocket, type Host,
+} from "../src/core";
 import * as clientFlow from "../src/bot/clientFlow";
 import { GATEWAY_STATUS } from "../src/bot/router";
 import * as texts from "../src/bot/texts";
@@ -89,6 +92,22 @@ class FakeHost implements Host {
 
   async sync(): Promise<void> {
     this.syncs += 1;
+  }
+
+  restoring: string | null = null;
+  restarts: string[] = [];
+
+  async bookmarkForTime(at: number): Promise<string> {
+    return `0000007b-${at.toString(16).padStart(12, "0")}-00001538-0c3e87bb37b3db5c`;
+  }
+
+  async restoreOnNextSession(bookmark: string): Promise<string> {
+    this.restoring = bookmark;
+    return "0000007b-ffffffffffff-00001538-0c3e87bb37b3db5c";
+  }
+
+  restart(reason: string): void {
+    this.restarts.push(reason);
   }
 }
 
@@ -466,6 +485,7 @@ describe("consultas do gateway", () => {
       ok: true, situacao: "ok", gateway: GATEWAY_STATUS.open, aparelho: "Moto G (Termux)", whatsapp: true, numero: "5511900000009",
       fila_envio: 1, monitor: "desligado",
     });
+    expect(st.banco_mb).toBe(0); // banco de teste: poucos KB
     expect(st.avisos).toContain("GATEWAY_TOKEN curto: use pelo menos 24 caracteres (openssl rand -hex 24)");
     expect(JSON.stringify(st)).not.toContain("tok-teste"); // o token nunca aparece
   });
@@ -494,4 +514,44 @@ it("eventos, alarmes e conexões nunca se intercalam; um erro não trava a fila"
   await expect(b).rejects.toThrow("falhou");
   await c;
   expect(order).toEqual(["a começa", "a termina", "b", "c"]);
+});
+
+// --------------------------------------------------------------------------- volta no tempo (PITR)
+
+describe("restauração do banco", () => {
+  it("volta a um instante dos últimos 30 dias, derruba o gateway e reinicia", async () => {
+    const ws = await connect();
+    const at = h.now - 2 * DAY;
+    const done = await core.restore({ at });
+    expect(done.bookmark).toBe(await host.bookmarkForTime(at));
+    expect(host.restoring).toBe(done.bookmark);
+    expect(done.undo).toBe("0000007b-ffffffffffff-00001538-0c3e87bb37b3db5c"); // desfaz a restauração
+    expect(ws.closed).toEqual([CLOSE_RESTORING, "robô reiniciando (restauração do banco)"]);
+    expect(host.restarts).toEqual(["restauração do banco"]);
+  });
+
+  it("desfazer: volta a um marcador", async () => {
+    await core.restore({ bookmark: "0000007b-ffffffffffff-00001538-0c3e87bb37b3db5c" });
+    expect(host.restoring).toBe("0000007b-ffffffffffff-00001538-0c3e87bb37b3db5c");
+  });
+
+  it.each([
+    [{ at: Number.NaN }, "escolha um instante no passado"],
+    [{}, "escolha um instante no passado"],
+    [{ at: Date.UTC(2100, 0, 1) }, "escolha um instante no passado"],
+    [{ at: -RESTORE_WINDOW }, "só dá para voltar até 30 dias"],
+    [{ bookmark: "x; DROP TABLE" }, "marcador inválido"],
+  ])("recusa %j", async (target, message) => {
+    const ws = await connect();
+    await expect(core.restore(target)).rejects.toThrow(new RestoreError(message));
+    expect(host.restoring).toBeNull();
+    expect(host.restarts).toEqual([]);
+    expect(ws.closed).toBeNull();
+  });
+
+  it("recusa o limite de 30 dias", async () => {
+    await expect(core.restore({ at: h.now - RESTORE_WINDOW })).rejects.toThrow("só dá para voltar até 30 dias");
+    await core.restore({ at: h.now - RESTORE_WINDOW + 2 * MINUTE });
+    expect(host.restarts).toHaveLength(1);
+  });
 });

@@ -12,6 +12,20 @@ import { base64ToBytes, bytesToBase64, randomHex, sha256Hex } from "./util";
 const CHUNK = 1024 * 1024; // 1 MiB por linha (bem abaixo do limite de linha do SQLite do Durable Object)
 const IV_BYTES = 12;
 
+/**
+ * Espaço usado pelo banco (documentos cifrados inclusos) contra o limite do plano (`STORAGE_LIMIT_MB`). Cheio, o
+ * Durable Object recusa gravações (SQLITE_FULL) e o robô deixa de atender; a partir de 80% a equipe é avisada.
+ */
+export function storageUsage(sql: Sql, limitMb: number): { mb: number; pct: number; warning: string | null } {
+  const mb = sql.size() / 1_000_000;
+  const pct = limitMb > 0 ? (mb / limitMb) * 100 : 0;
+  const warning =
+    pct >= 80
+      ? `banco com ${Math.round(mb)} MB de ${limitMb} MB (${Math.floor(pct)}%): cheio, o robô para de gravar — veja docs/CUSTOS.md (armazenamento)`
+      : null;
+  return { mb, pct, warning };
+}
+
 export function newStorageKey(): string {
   const raw = new Uint8Array(32);
   crypto.getRandomValues(raw);

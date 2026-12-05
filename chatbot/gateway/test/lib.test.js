@@ -9,8 +9,10 @@ import {
   describeMedia,
   digits,
   extractText,
+  fmtBrasilia,
   jidNumber,
   knownJid,
+  parseRestoreTime,
   toJid,
   typingDelayMs
 } from '../src/lib.js'
@@ -92,4 +94,17 @@ test('backoffMs cresce até 1 minuto, com variação', () => {
   assert.equal(backoffMs(3, () => 0.5), 8000)
   assert.equal(backoffMs(20, () => 0.5), 60_000)
   assert.equal(backoffMs(20, () => 1), 72_000)
+})
+
+test('parseRestoreTime: horário de Brasília, ISO com fuso e datas impossíveis', () => {
+  const ms = Date.UTC(2026, 11, 1, 13, 0) // 01/12/2026 10:00 em Brasília
+  assert.equal(parseRestoreTime('2026-12-01 10:00'), ms)
+  assert.equal(parseRestoreTime(' 2026-12-01T10:00 '), ms)
+  assert.equal(parseRestoreTime('2026-12-01T13:00:00Z'), ms)
+  assert.equal(parseRestoreTime('2026-12-01T10:00-03:00'), ms)
+  assert.equal(parseRestoreTime('2026-12-01'), Date.UTC(2026, 11, 1, 3, 0))
+  for (const bad of ['2026-02-30 10:00', '2026-12-01 25:00', 'ontem', '', undefined, '01/12/2026 10:00']) {
+    assert.equal(parseRestoreTime(bad), null, String(bad))
+  }
+  assert.equal(fmtBrasilia(ms), '01/12/2026 10:00')
 })

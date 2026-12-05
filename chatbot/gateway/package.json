@@ -9,8 +9,9 @@
     "start": "node src/index.js",
     "parear": "node src/index.js --parear",
     "status": "node src/status.js",
+    "restaurar": "node src/restaurar.js",
     "rodar": "sh scripts/rodar.sh",
-    "check": "node --check src/index.js && node --check src/bridge.js && node --check src/lib.js && node --check src/store.js && node --check src/text.js && node --check src/config.js && node --check src/status.js",
+    "check": "node --check src/index.js && node --check src/bridge.js && node --check src/lib.js && node --check src/store.js && node --check src/text.js && node --check src/config.js && node --check src/status.js && node --check src/restaurar.js",
     "test": "node --test"
   },
   "engines": {

@@ -18,6 +18,7 @@ import {
 import * as offerCatalog from "../offerCatalog";
 import * as priceIndex from "../priceIndex";
 import { KeyError, Refs, setReference } from "../references";
+import { storageUsage } from "../storage";
 import {
   DAY, HOUR, competenceLabel, competenceOf, dateOf, fmtDate, fmtDatetime, isoTs, localToUtc, pad2, parseIsoTs,
   previousCompetence, ymd, type Ts,
@@ -347,6 +348,8 @@ export function teamTodo(sv: Services, s: Session): string[] {
   if (contested) todo.push(`• ${contested} fatura(s) contestada(s) em conciliação`);
   if (failed) todo.push(`• ${failed} mensagem(ns) não entregue(s) nas últimas 24h`);
   if (stale) todo.push(`• ${stale} oferta(s) de maquininha com tabela vencida, fora das comparações (/ofertas)`);
+  const disk = storageUsage(sv.db.sql, sv.settings.storage_limit_mb).warning;
+  if (disk) todo.push(`• ⚠️ ${disk}`);
   const lgpd = privacy.openRequests(s);
   if (lgpd.length) {
     const today = sv.today();
@@ -378,12 +381,14 @@ function cmdStatus(ctx: Ctx): string {
   } else {
     monitor = "ligado, primeiro sinal no próximo ciclo";
   }
+  const disk = storageUsage(sv.db.sql, sv.settings.storage_limit_mb);
   const [implMonthly] = totals(impl);
   const [potMonthly, potOneOff] = totals(opps);
   const lines = [
     `📊 *Automine — ${fmtDatetime(sv.now())}*`,
     `WhatsApp: ${gateway}` + (me ? ` · número ${me}` : ""),
     `Monitor externo: ${monitor}`,
+    `Armazenamento: ${Math.round(disk.mb)} MB de ${sv.settings.storage_limit_mb} MB (${Math.floor(disk.pct)}%)`,
     "",
     byStatus.length ? "*Clientes:* " + byStatus.map((r) => `${statusLabel(r.status)} ${r.n}`).join(" · ") : "*Clientes:* nenhum ainda",
     `*Economia implementada:* ${brl(implMonthly)}/mês (${impl.length} itens)`,

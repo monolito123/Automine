@@ -41,8 +41,6 @@ export const DEFAULT_LLM_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
 export interface Settings {
   env: string;
-  /** Endereço público do Worker (links do contrato, página de pareamento). */
-  public_url: string;
 
   // Gateway WhatsApp (Baileys num celular/PC ligado). Conecta-se ao Worker por WebSocket com este token.
   gateway_token: string;
@@ -50,6 +48,8 @@ export interface Settings {
   human_pause_minutes: number; // pausa do robô numa conversa depois que alguém da equipe responde pelo celular
 
   max_doc_mb: number;
+  /** Limite do banco do Durable Object (MB), para os avisos: 1000 no plano gratuito, 10000 no Workers Paid. */
+  storage_limit_mb: number;
 
   // IA (Workers AI). Ligada por padrão: o uso cabe na cota gratuita diária.
   llm_enabled: boolean;
@@ -177,11 +177,11 @@ export function loadSettings(env: Env): Settings {
   const digest = list(env, "ADMIN_DIGEST_HOURS").map((x) => Number.parseInt(x, 10)).filter((x) => !Number.isNaN(x));
   return {
     env: str(env, "APP_ENV", "producao"),
-    public_url: str(env, "PUBLIC_URL").replace(/\/+$/, ""),
     gateway_token: str(env, "GATEWAY_TOKEN"),
     admin_numbers: list(env, "ADMIN_NUMBERS").map(onlyDigits).filter(Boolean),
     human_pause_minutes: int(env, "HUMAN_PAUSE_MINUTES", 120),
     max_doc_mb: Math.min(int(env, "MAX_DOC_MB", 25), 30),
+    storage_limit_mb: Math.max(int(env, "STORAGE_LIMIT_MB", 1000), 100),
     llm_enabled: bool(env, "LLM_ENABLED", true),
     llm_model: str(env, "LLM_MODEL", DEFAULT_LLM_MODEL),
     llm_fallback_model: str(env, "LLM_FALLBACK_MODEL", DEFAULT_LLM_MODEL),

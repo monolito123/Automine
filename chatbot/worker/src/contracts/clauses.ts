@@ -7,7 +7,7 @@
  * registrada em cada contrato enviado).
  */
 
-export const VERSION = "2.1";
+export const VERSION = "2.2";
 export const TITLE = "Contrato de análise, negociação e gestão de custos com remuneração por êxito";
 
 export interface Section {

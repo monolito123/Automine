@@ -312,7 +312,7 @@ export function contractBlocks(t: Terms): Block[] {
   return b;
 }
 
-/** Texto do Anexo IV sobre suboperadores (nuvem da Cloudflare e IA do Workers AI). */
+/** Texto do Anexo IV sobre suboperadores (nuvem da Cloudflare e IA do Workers AI; desde a versão 2.2 do contrato). */
 export const ANNEX_IV = {
   suboperadores:
     "Provedor de nuvem (Cloudflare: processamento e armazenamento cifrado); aplicativo de mensagens WhatsApp (Meta), com " +

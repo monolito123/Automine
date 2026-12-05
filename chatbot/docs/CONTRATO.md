@@ -1,6 +1,6 @@
 # Contrato v2: o que mudou, a assinatura gov.br e o que revisar com o advogado
 
-O contrato é gerado para cada cliente a partir de `automine_bot/contracts/clauses.py`. Ele sai como PDF com a marca da Automine (`render.py`) e como página interativa no site (`/contrato/`, gerada por `scripts/build_contract_page.py`). A página tem índice, busca e simulador de comissão. PDF e página usam as mesmas cláusulas.
+O contrato é gerado para cada cliente a partir de `worker/src/contracts/clauses.ts`. Ele sai como PDF com a marca da Automine (`render.ts`) e como página interativa no site (`/contrato/`, gerada com `npm run contrato:pagina` na pasta `worker/`). A página tem índice, busca e simulador de comissão. PDF e página usam as mesmas cláusulas.
 
 ## O que o cliente recebe
 
@@ -39,9 +39,9 @@ Como o robô aplica as cláusulas 7.3 e 7.4: todo mês ele **mede** cada economi
 
 1. O robô envia o PDF e explica o passo a passo: [assinador.iti.br](https://assinador.iti.br), com conta gov.br **prata ou ouro**, sem custo para o cliente. Mais informações em [Assinatura eletrônica gov.br](https://www.gov.br/governodigital/pt-br/identidade/assinatura-eletronica).
 2. O cliente devolve o PDF assinado pelo WhatsApp.
-3. O robô confere no servidor, sem serviço externo:
+3. O próprio robô confere, sem serviço externo:
    - **integridade**: o arquivo não foi alterado depois de assinado;
-   - **confiança**: certificado emitido pela AC do gov.br ou por AC da ICP-Brasil (cadeias públicas em `certs/trust`, atualizáveis com `scripts/fetch_trust_roots.py`);
+   - **confiança**: certificado emitido pela AC do gov.br ou por AC da ICP-Brasil (cadeias públicas em `certs/trust`, atualizáveis com `npm run trust:atualizar`);
    - **documento certo**: o PDF assinado contém exatamente o contrato enviado;
    - **signatário**: o CPF do certificado é o do representante cadastrado. Se o certificado não trouxer o CPF num campo legível, o robô confere o nome.
 4. Com `SIGNATURE_POLICY=review` (padrão), se tudo confere, o **acesso é liberado na hora**. Na dúvida (assinatura de outra pessoa, cadeia não confirmada), o caso vai para a equipe, que decide com `/ativar` ou `/recusar`.
@@ -54,12 +54,12 @@ Este texto foi preparado para dar o máximo de proteção possível à Automine 
 
 1. **Cliente que pode ser tratado como consumidor.** A Justiça às vezes aplica o Código de Defesa do Consumidor a microempresas e MEIs vulneráveis. Nesse caso, a aprovação por silêncio, a inversão do ônus da prova, o limite de responsabilidade e o foro podem ser questionados (CDC, art. 51). A declaração de contrato empresarial paritário (art. 421-A do Código Civil) ajuda, mas não é absoluta. Uma saída é uma versão com menos poderes para MEIs.
 2. **Valores do Anexo I:** multa da mobilização, alçada de aprovação e planos.
-3. **Anexo IV (dados pessoais):** mantenha atualizada a lista de suboperadores. Hoje são o provedor de nuvem (Oracle), o WhatsApp (Meta) e, se a IA for ligada, a Anthropic.
+3. **Anexo IV (dados pessoais):** mantenha atualizada a lista de suboperadores. Desde a v2.2, são a Cloudflare (onde o robô roda e guarda os dados cifrados, e a IA Workers AI), o WhatsApp (Meta) e, se for ligado, um provedor de IA externo indicado no aviso de privacidade ([CUSTOS.md](CUSTOS.md#outros-modelos-opcionais)). Os dados podem ser tratados fora do Brasil: confirme se as salvaguardas do art. 33 da LGPD citadas no anexo bastam. As versões 2.0 e 2.1 citavam outra nuvem e outro provedor de IA. Se algum cliente assinou essas versões, avise-o da troca pelo canal oficial.
 4. **Canal oficial e WhatsApp não oficial:** se o número do robô for bloqueado, o contrato continua válido pelo e-mail cadastrado. Avise os clientes do número novo pelo canal oficial.
 5. **Negativação:** sempre com aviso prévio por escrito (o robô já avisa antes).
 6. **Comparação de preços entre clientes (9.3, v2.1):** o cliente vê só a mediana de pelo menos 3 outras empresas; a equipe vê fornecedor, preço e data para pedir cotações, sem citar quem comprou. Confirme se a autorização basta diante do dever de sigilo (9.5) e se o Anexo IV deve citar essa finalidade. Contratos enviados na v2.0 não têm a autorização expressa.
-7. **Prazos de guarda (9.5 e Anexo IV, v2.1):** provas de comissão por 5 anos da última fatura, economias apresentadas por 12 meses (cláusula 6.3) e cópias operacionais por até 30 dias. Confirme se 5 anos bastam: a cobrança de dívida líquida prescreve em 5 anos (art. 206, § 5º, I, do Código Civil), mas o STJ aplica 10 anos (art. 205) a pedidos de indenização por descumprimento de contrato. Se o advogado pedir mais, mude `LEGAL_YEARS` em `automine_bot/bot/retention.py` e o Anexo IV juntos.
+7. **Prazos de guarda (9.5 e Anexo IV, v2.1):** provas de comissão por 5 anos da última fatura, economias apresentadas por 12 meses (cláusula 6.3) e cópias operacionais por até 30 dias. Confirme se 5 anos bastam: a cobrança de dívida líquida prescreve em 5 anos (art. 206, § 5º, I, do Código Civil), mas o STJ aplica 10 anos (art. 205) a pedidos de indenização por descumprimento de contrato. Se o advogado pedir mais, mude `LEGAL_YEARS` em `worker/src/bot/retention.ts` e o Anexo IV juntos.
 8. **Cadastros sem contrato assinado:** os dados de quem desiste antes de assinar saem depois de 90 dias sem resposta (`SIGNUP_KEEP_DAYS`), com aviso 7 dias antes, ou na hora com `APAGAR` ([OPERACAO.md](OPERACAO.md#cadastros-que-não-chegam-ao-contrato)). O aviso de privacidade do começo do cadastro informa o prazo. Confirme o prazo e se o registro da eliminação pode guardar o CNPJ (no MEI, ligado a uma pessoa).
 9. **Histórico das conversas e pedidos do titular:** o robô guarda o texto das conversas de clientes encerrados junto com as provas de comissão (5 anos) e mascara o CPF digitado na conversa; pedidos de acesso, correção e eliminação têm prazo de 15 dias ([OPERACAO.md](OPERACAO.md#pedidos-do-titular-lgpd)). Na próxima versão, incluir o histórico das conversas em "Dados tratados" e "Guarda" do Anexo IV e confirmar se o resumo em formato simplificado (art. 19, I) com CPF e e-mail mascarados atende ao direito de acesso.
 
-**Versão:** cada contrato enviado registra a versão do texto (hoje 2.1, em `automine_bot/contracts/clauses.py`). Ao mudar uma cláusula, mude a versão e gere de novo a página do site com `python scripts/build_contract_page.py`.
+**Versão:** cada contrato enviado registra a versão do texto (hoje 2.2, em `worker/src/contracts/clauses.ts`). Ao mudar uma cláusula, mude a versão, gere de novo a página do site com `npm run contrato:pagina` (na pasta `worker/`), publique o robô (`npx wrangler deploy`) e publique o site.

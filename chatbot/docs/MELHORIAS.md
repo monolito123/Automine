@@ -4,7 +4,7 @@ Em ordem de impacto para a Automine (comissão por êxito: mais economia comprov
 
 ## Antes de ligar para clientes reais
 
-1. **Advogado revisar o contrato v2**, principalmente para MEIs e microempresas que possam ser tratados como consumidores ([CONTRATO.md](CONTRATO.md#pontos-para-revisar-com-o-advogado-antes-de-usar)).
+1. **Advogado revisar o contrato v2.2**, principalmente para MEIs e microempresas que possam ser tratados como consumidores ([CONTRATO.md](CONTRATO.md#pontos-para-revisar-com-o-advogado-antes-de-usar)).
 2. **Número dedicado ao robô**, aquecido por 2 a 3 semanas ([WHATSAPP-SEM-API.md](WHATSAPP-SEM-API.md)).
 3. **Valores de referência com números reais** (`/ref`): taxas que a equipe consegue com Stone, Cielo, Rede, PagBank e outras, as de gateway online (`taxa_alvo_online.*`) e a tarifa por boleto (`bancos.custo_boleto`), e descontos de energia e telefonia. São a base das estimativas imediatas.
 4. **Piloto com 3 a 5 clientes conhecidos**, com a equipe acompanhando as conversas pelo celular do robô.
@@ -21,15 +21,16 @@ Em ordem de impacto para a Automine (comissão por êxito: mais economia comprov
 9. **Extratos automáticos:** puxar vendas e taxas direto das adquirentes (APIs de Stone, Cielo, Rede…) e extratos bancários pelo Open Finance, com autorização do cliente. A medição da economia já usa os extratos do mês; com eles chegando sozinhos, há menos bloqueios por falta de documento e menos meses com economia só presumida.
 10. **Conciliação PIX automática:** vários bancos oferecem API PIX para empresas. Com um webhook, a fatura é marcada como paga sozinha, sem `/pago`.
 11. **Nota fiscal de serviço da comissão:** emissão automática da NFS-e junto com a fatura, pela API da prefeitura ou de um emissor.
-12. **IA só nos casos difíceis:** se a equipe gastar tempo conferindo documentos, ligue a IA opcional (centavos por documento, com teto) e acompanhe com `/custos`.
+12. **Modelo de IA maior só se precisar:** a IA já lê os documentos difíceis com o Gemma 4, dentro da cota gratuita. Se a equipe ainda gastar tempo corrigindo leituras erradas, teste o Kimi K2.6 ou o DeepSeek (exigem o Workers Paid) e acompanhe o gasto com `/custos` ([CUSTOS.md](CUSTOS.md#outros-modelos-opcionais)).
 
 ## Escala e segurança
 
 13. **Migrar para a API oficial do WhatsApp** quando o volume crescer ou um bloqueio passar a custar caro: só o gateway muda.
-14. **PostgreSQL** quando passar de algumas centenas de clientes ativos ou quando houver mais de uma máquina: basta definir `DATABASE_URL`.
-15. **Painel web somente leitura** para os sócios (economias, comissões, inadimplência). Hoje tudo é consultado pelo WhatsApp (`/status`, `/ops`, `/resumo`).
-16. **Mais ofertas na vitrine de maquininhas:** cadastrar em `automine_bot/data/ofertas.json` outras tabelas públicas (PagBank, Ton, SumUp, Stone…), sempre com o link da tabela oficial e a data da conferência. Cada oferta a mais aumenta a chance de uma economia imediata, sem negociação.
-17. **Mais gateways na vitrine online:** a venda por link ou loja virtual já pode trocar sozinha de gateway, mas a vitrine só tem o link de pagamento do Mercado Pago (na hora, 14 e 30 dias). Asaas, Pagar.me, PagBank e SumUp não publicam a tabela completa (falta o crédito sem promoção ou o parcelado de 7 a 12x): confirme com o comercial de cada um e cadastre com `/oferta nova <id> <prazo> online …`, ou complete o `ofertas.json` com a fonte. Boleto com tarifa fixa ainda fica fora da conta da troca.
+14. **Documentos no R2:** hoje os documentos cifrados ficam dentro do banco do Durable Object, que tem 1 GB no plano gratuito ([CUSTOS.md](CUSTOS.md#armazenamento)). Guardá-los no R2, o armazenamento de arquivos da Cloudflare (10 GB gratuitos), deixa o banco leve e adia a troca para o Workers Paid.
+15. **Exportação completa do banco para fora da Cloudflare:** hoje há o histórico de 30 dias da Cloudflare e as cópias que chegam ao WhatsApp da equipe. Uma exportação cifrada periódica (por exemplo, toda semana para o R2 ou o Google Drive) protege contra a perda da conta. Cada exportação deve sair em até 30 dias, como as cópias de segurança prometidas no Anexo IV.
+16. **Painel web somente leitura** para os sócios (economias, comissões, inadimplência), no próprio Worker, com o acesso protegido pelo Cloudflare Access. Hoje tudo é consultado pelo WhatsApp (`/status`, `/ops`, `/resumo`).
+17. **Mais ofertas na vitrine de maquininhas:** cadastrar em `worker/src/data/ofertas.json` outras tabelas públicas (PagBank, Ton, SumUp, Stone…), sempre com o link da tabela oficial e a data da conferência, e publicar de novo (`npx wrangler deploy`). Cada oferta a mais aumenta a chance de uma economia imediata, sem negociação.
+18. **Mais gateways na vitrine online:** a venda por link ou loja virtual já pode trocar sozinha de gateway, mas a vitrine só tem o link de pagamento do Mercado Pago (na hora, 14 e 30 dias). Asaas, Pagar.me, PagBank e SumUp não publicam a tabela completa (falta o crédito sem promoção ou o parcelado de 7 a 12x): confirme com o comercial de cada um e cadastre com `/oferta nova <id> <prazo> online …`, ou complete o `ofertas.json` com a fonte. Boleto com tarifa fixa ainda fica fora da conta da troca.
 
 ## Limitações conhecidas (para corrigir)
 

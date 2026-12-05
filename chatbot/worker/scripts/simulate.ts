@@ -7,7 +7,7 @@
  * pdftotext e o Tesseract, se estiverem instalados.
  *
  *     npm run simulate                            # base em memória, relógio de agora
- *     npm run simulate -- --dados ./sim           # guarda a base (e o relógio simulado) entre execuções
+ *     npm run simulate -- --dados simulacao       # guarda a base (e o relógio simulado) entre execuções
  *     npm run simulate -- --data 2026-12-02       # começa nesta data, às 10h
  *     npm run simulate -- --cnpj-online           # consulta o CNPJ de verdade (BrasilAPI, gratuita)
  */

@@ -6,7 +6,7 @@ Every call to action leads to **WhatsApp (+55 11 91146-8446)** or **e-mail (vend
 
 It is a static site with no framework. Fonts are self-hosted and the illustrations are inline SVG. The page makes no third-party requests of its own; Cloudflare injects its cookie-free Web Analytics beacon, which you can turn off in the Cloudflare dashboard. The build step only copies the public files into `dist/` and prepares them for production (see [Deploy](#deploy)).
 
-The **WhatsApp bot** that serves clients after they get in touch (contract with gov.br signature, document analysis, savings, monthly billing) lives in [`chatbot/`](chatbot/README.md), documented in Portuguese. The interactive contract page at `/contrato/` is generated from the same clauses as the bot's contract PDF.
+The **WhatsApp bot** that serves clients after they get in touch (contract with gov.br signature, document analysis, savings, monthly billing) lives in [`chatbot/`](chatbot/README.md), documented in Portuguese. It runs as its own Cloudflare Worker (`automine-bot`, separate from the site's `automine` Worker), with a small gateway on an Android phone or a PC that connects the WhatsApp number. The interactive contract page at `/contrato/` is generated from the same clauses as the bot's contract PDF.
 
 ## Page structure
 
@@ -59,7 +59,7 @@ The token needs **Workers Scripts: Edit** (account). For `--domains` it also nee
 - Preview address: https://automine.automine40.workers.dev
 - `www.automine.com.br` redirects to `automine.com.br`.
 - Only the public files are published (`index.html`, `404.html`, `robots.txt`, `sitemap.xml`, `site.webmanifest`, `assets/` and `contrato/`). Any other path gets the 404 page. A folder path without the final slash (`/contrato`) redirects to `/contrato/`.
-- `contrato/` (the interactive contract and its sample PDF) is generated from the bot's clauses. After changing them, run `python scripts/build_contract_page.py` from `chatbot/` (in the bot's virtual environment, see [chatbot/README.md](chatbot/README.md)), then deploy again.
+- `contrato/` (the interactive contract and its sample PDF) is generated from the bot's clauses. After changing them, run `npm run contrato:pagina` from `chatbot/worker` (see [chatbot/README.md](chatbot/README.md)), then deploy again.
 
 Run the script again after changing the site. The go-live status and the remaining one-time steps (nameservers, Email Routing, tests) are in **[GO-LIVE.md](GO-LIVE.md)**.
 

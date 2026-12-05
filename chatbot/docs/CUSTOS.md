@@ -2,42 +2,105 @@
 
 ## Desenvolvimento: R$ 0
 
-- O **simulador** (`scripts/simulate.py`) e os **testes** (`pytest`) rodam o robô inteiro no seu computador: sem WhatsApp, sem servidor, sem IA e sem consulta externa de CNPJ.
+- O **simulador** (`npm run simulate`, na pasta `worker/`) e os **testes** (`npm test`) rodam o robô inteiro no seu computador. Não usam WhatsApp, Cloudflare, IA paga nem consulta externa de CNPJ.
 - A assinatura gov.br pode ser testada com certificados **de teste** gerados na hora, sem valor jurídico.
-- Nenhum token de IA é gasto em desenvolvimento: a IA fica desligada por padrão (`LLM_ENABLED=0`).
+- Nenhum token de IA é gasto em desenvolvimento: no simulador e nos testes, a IA é um substituto local.
 
 ## Produção
 
 | Item | Custo mensal | Observação |
 |---|---|---|
-| Servidor Oracle Cloud Always Free (ARM, 2 núcleos, 12 GB) | R$ 0 | Veja o cuidado com a recuperação de máquinas ociosas em [IMPLANTACAO.md](IMPLANTACAO.md#3-atenção-a-oracle-pode-recuperar-máquina-parada) |
-| Backup fora do servidor (Object Storage da Oracle, 20 GB) | R$ 0 | Ou Cloudflare R2, com 10 GB grátis |
+| Robô no Cloudflare Workers + Durable Object (plano gratuito) | R$ 0 | Limites abaixo; o robô avisa antes de chegar neles |
+| Gateway do WhatsApp num celular Android com Termux, ou num PC já ligado | R$ 0 | Só a energia e a internet do escritório |
 | WhatsApp pelo gateway próprio | R$ 0 por mensagem | Só o chip pré-pago do número do robô |
-| Leitura de documentos (pdftotext, OCR Tesseract, planilhas, OFX, XML) | R$ 0 | Roda no próprio servidor |
+| Leitura de documentos (pdftotext e OCR no celular; planilhas, OFX e XML no robô) | R$ 0 | Sem o gateway ler, os PDFs vão pelo conversor gratuito do Workers AI |
+| IA para documentos difíceis (Gemma 4 no Workers AI) | R$ 0 | Dentro da cota gratuita diária ([detalhes](#ia-para-documentos-difíceis)) |
 | Consulta de CNPJ (BrasilAPI) | R$ 0 | Pública e gratuita |
-| Contrato em PDF e validação da assinatura gov.br | R$ 0 | Gerado e conferido no servidor; o cliente assina de graça no gov.br |
+| Contrato em PDF e validação da assinatura gov.br | R$ 0 | Gerado e conferido no próprio robô; o cliente assina de graça no gov.br |
 | Fatura com PIX "copia e cola" estático | R$ 0 de integração | Seu banco pode cobrar tarifa por PIX recebido em conta PJ; compare |
-| Monitor externo (Healthchecks.io, plano gratuito) | R$ 0 | Avisa a equipe se o robô ou o WhatsApp caírem ([IMPLANTACAO.md](IMPLANTACAO.md#9-monitor-externo-gratuito)) |
-| Vitrine de maquininhas e comparação de preços entre clientes | R$ 0 | Tabelas públicas e dados dos próprios clientes, sem serviço pago |
+| Monitor externo (Healthchecks.io, plano gratuito) | R$ 0 | Avisa a equipe se o robô ou o WhatsApp caírem ([IMPLANTACAO.md](IMPLANTACAO.md#5-monitor-externo-gratuito)) |
+| Vitrine de maquininhas e comparação de preços entre clientes | R$ 0 | Tabelas públicas e dados dos próprios clientes |
 | **Total fixo** | **R$ 0 + chip** | |
 
-### IA paga (opcional)
+## Limites do plano gratuito da Cloudflare
 
-Ligada (`LLM_ENABLED=1` e `ANTHROPIC_API_KEY`), a IA lê **apenas** os documentos que as regras locais não entenderam. Ela não conversa com o cliente.
+Valores da documentação oficial da Cloudflare, conferidos em dezembro de 2026. Os limites diários zeram à meia-noite UTC (21h em Brasília).
 
-- Modelo: Claude Haiku 5.5, a US$ 0,10 por milhão de tokens de entrada e US$ 0,50 por milhão de saída.
-- Por documento difícil: até cerca de 8 mil tokens de entrada (texto limitado a 14 mil caracteres, mais uma foto) e até 2 mil de saída. O máximo é **US$ 0,002, menos de 1 centavo de real**, e o caso típico custa metade disso.
-- Tetos no `.env`: US$ 1 por cliente por mês (`LLM_BUDGET_CLIENT_MONTH_USD`) e US$ 2 por dia no total (`LLM_BUDGET_DAY_USD`). No pior caso, o gasto mensal não passa de cerca de US$ 60. No uso real, deve ficar em centavos.
-- Passou do teto, o documento vai para a equipe conferir, como acontece com a IA desligada.
+| Recurso | Limite gratuito | Uso do robô |
+|---|---|---|
+| Requisições ao Worker | 100 mil por dia | O gateway conecta uma vez e fica conectado; as mensagens dentro da conexão não contam como requisição ao Worker |
+| Requisições ao Durable Object (mensagens, alarmes) | 100 mil por dia | Um alarme a cada 5 minutos (288 por dia), mais uma requisição por mensagem trocada; o "ping" do gateway, a cada 30 segundos, é respondido pela Cloudflare sem acordar o robô |
+| Tempo do Durable Object em memória | 13 mil GB-s por dia | Cabe o dia inteiro: o objeto dorme quando não há nada a fazer |
+| Linhas lidas no banco | 5 milhões por dia | As consultas frequentes usam índices |
+| Linhas gravadas no banco | 100 mil por dia | Dezenas por mensagem, um documento grava uma linha por MB |
+| Armazenamento | 5 GB na conta, até 1 GB por Durable Object | O robô usa um só objeto ([veja abaixo](#armazenamento)) |
+| Processamento por tarefa | 10 ms de CPU, com folga para picos ocasionais | Veja [quando o plano gratuito aperta](#quando-o-plano-gratuito-aperta) |
+| Workers AI | 10 mil "neurons" por dia | Cerca de 70 documentos difíceis por dia no pior caso |
+
+Se um limite diário estourar, as operações daquele tipo falham até a meia-noite UTC. O monitor externo avisa a equipe se o atendimento parar.
+
+### Armazenamento
+
+O banco guarda clientes, conversas e os documentos cifrados. Cada documento ocupa de 100 KB a 2 MB. Por exemplo, com 50 clientes mandando 8 documentos por mês, o banco cresce uns 100 a 150 MB por mês. Nesse ritmo, o 1 GB do plano gratuito dura de 6 a 9 meses.
+
+- O `/status` mostra o espaço usado. A partir de 80% do limite (`STORAGE_LIMIT_MB`), a equipe recebe um aviso no `/status`, no resumo do dia e no `npm run status` do gateway.
+- **Se o banco encher, o robô para de gravar**, e o atendimento para. Antes disso, passe para o Workers Paid (abaixo), que dá 10 GB por objeto, e mude `STORAGE_LIMIT_MB` para `10000`.
+- Documentos de clientes encerrados saem sozinhos em até 30 dias (cláusula 9.5), e cadastros que nunca assinaram saem em 90 dias. O que comprova comissões fica pelos prazos do Anexo IV.
+
+### Quando o plano gratuito aperta
+
+No plano gratuito, cada tarefa tem pouco tempo de processamento. As tarefas mais pesadas são gerar o PDF do contrato, conferir uma assinatura gov.br e ler uma planilha grande. O robô faz uma tarefa pesada por vez. Se a Cloudflare interromper uma tarefa, o robô tenta de novo até 3 vezes. Se falhar nas três, o cliente recebe uma mensagem de erro e a equipe é avisada.
+
+Se isso acontecer com frequência, passe para o **Workers Paid**:
+
+- custa **US$ 5 por mês** e inclui 10 milhões de requisições, 1 milhão de requisições ao Durable Object e 400 mil GB-s por mês;
+- cada tarefa pode usar até 30 segundos de CPU;
+- dá 10 GB por Durable Object, com 5 GB-mês incluídos e US$ 0,20 por GB-mês acima disso;
+- mantém os 10 mil neurons diários grátis do Workers AI e cobra US$ 0,011 por mil neurons acima disso;
+- libera os modelos de IA maiores, como Kimi e DeepSeek.
+
+A troca é feita no painel da Cloudflare, na página de planos do Workers, sem mudar nada no robô. No Workers Paid, crie também um **limite de gastos** nas configurações de cobrança da conta. Assim, um erro não vira cobrança alta.
+
+## IA para documentos difíceis
+
+A IA lê **apenas** o que as regras locais não entenderam: uma foto sem OCR, ou um documento fora do padrão. Ela não conversa com o cliente.
+
+**Padrão: Gemma 4 26B no Workers AI** (`@cf/google/gemma-4-26b-a4b-it`). Funciona no plano gratuito, lê fotos e devolve os dados no formato pedido. Custa US$ 0,10 por milhão de tokens de entrada e US$ 0,30 por milhão de saída, pagos com a cota gratuita diária de 10 mil neurons, que equivale a uns US$ 0,11 por dia.
+
+- Por documento difícil, o robô manda até cerca de 8 mil tokens de entrada (texto limitado a 14 mil caracteres, mais a foto) e recebe até 2 mil de saída. Isso dá no máximo US$ 0,0014 por documento, ou cerca de 130 neurons.
+- A cota diária cobre uns 70 documentos difíceis no pior caso, e mais no caso típico. Quando ela acaba, o documento vai para a equipe conferir, como acontece com a IA desligada.
+- Tetos (segredos ou variáveis): US$ 1 por cliente por mês (`LLM_BUDGET_CLIENT_MONTH_USD`) e US$ 2 por dia no total (`LLM_BUDGET_DAY_USD`).
 - `/custos` mostra o gasto do mês.
 
-**Recomendação:** comece com a IA desligada. Ligue só se a equipe estiver gastando tempo demais conferindo documentos.
+### Outros modelos (opcionais)
+
+| Modelo | Onde | Preço por milhão de tokens (entrada / saída) | Plano |
+|---|---|---|---|
+| Gemma 4 26B (padrão) | Workers AI | US$ 0,10 / 0,30 | gratuito |
+| DeepSeek V4.1 Flash | Workers AI (`@cf/deepseek-ai/deepseek-v4.1-flash-1017`) | US$ 0,30 / 1,20 | Workers Paid |
+| Kimi K2.6 | Workers AI (`@cf/moonshotai/kimi-k2.6`) | US$ 0,95 / 4,00 | Workers Paid |
+| Kimi ou DeepSeek direto no provedor | API compatível com a da OpenAI | tabela do provedor | conta no provedor |
+
+Para trocar de modelo no Workers AI, mude `LLM_MODEL` no `wrangler.jsonc` e rode `npx wrangler deploy`. Se o modelo recusar o pedido, a leitura volta sozinha para o `LLM_FALLBACK_MODEL`, que é o Gemma 4. O motivo pode ser falta de plano pago, falta de capacidade ou modelo retirado.
+
+Para usar um provedor externo, defina:
+
+- `LLM_PROVIDER_URL`: o endereço base, por exemplo `https://api.moonshot.ai/v1` para o Kimi ou `https://api.deepseek.com` para o DeepSeek;
+- `LLM_PROVIDER_MODEL`: o nome do modelo, conforme a documentação do provedor;
+- `LLM_PROVIDER_PRICES`: entrada e saída em US$ por milhão de tokens, por exemplo `0.60,2.50`; o robô usa esses valores nos tetos de gasto;
+- o segredo `LLM_PROVIDER_KEY`, gravado com `npx wrangler secret put`.
+
+O provedor externo tem prioridade, e o Workers AI vira a reserva.
+
+**Antes de ligar um provedor externo**, confira duas coisas. O contrato promete ao cliente que os dados não treinam IA, então use só provedor que se comprometa com isso. E confira com o advogado o aviso de privacidade e a transferência internacional (Anexo IV).
+
+**Recomendação:** fique no Gemma 4, que é gratuito e lê fotos. Troque só se a equipe estiver conferindo documentos demais por leitura errada.
 
 ## Onde a Automine pode economizar
 
 1. **Não pague API oficial de WhatsApp enquanto o volume for pequeno.** Comece pelo gateway próprio com um número dedicado ([WHATSAPP-SEM-API.md](WHATSAPP-SEM-API.md)) e migre quando um banimento passar a custar mais do que a API.
-2. **Converta a Oracle para Pay As You Go com alerta de orçamento baixo.** Os recursos gratuitos continuam gratuitos, e isso evita perder a máquina por ociosidade ou falta de capacidade.
-3. **e-CNPJ A1 só se for necessário.** A pré-assinatura da Automine no contrato é opcional (`SIGNING_P12_PATH`). O contrato vale com a assinatura gov.br do cliente e o aceite registrado pelo robô. Compre o certificado só se algum cliente exigir.
-4. **PIX estático em vez de boleto registrado.** Boleto costuma ter tarifa por título emitido ou pago; o PIX estático não exige integração paga. Para conciliar sozinho, veja a API PIX do seu banco em [MELHORIAS.md](MELHORIAS.md).
-5. **Valores de referência realistas** (`/ref`). Estimativas boas reduzem economias descartadas depois e o retrabalho da equipe.
-6. **SQLite em vez de banco gerenciado.** Atende centenas de clientes na mesma máquina, sem custo e com backup simples.
+2. **Reaproveite um celular Android antigo para o gateway.** Na tomada e no Wi-Fi, ele faz o papel do servidor, sem mensalidade.
+3. **Fique no plano gratuito da Cloudflare até o robô avisar.** O aviso de espaço e as falhas repetidas por tempo de processamento são os sinais para passar ao Workers Paid (US$ 5 por mês).
+4. **e-CNPJ A1 só se for necessário.** A pré-assinatura da Automine no contrato é opcional (`npm run pfx`). O contrato vale com a assinatura gov.br do cliente e o aceite registrado pelo robô. Compre o certificado só se algum cliente exigir.
+5. **PIX estático em vez de boleto registrado.** Boleto costuma ter tarifa por título emitido ou pago. O PIX estático não exige integração paga. Para conciliar sozinho, veja a API PIX do seu banco em [MELHORIAS.md](MELHORIAS.md).
+6. **Use valores de referência realistas** (`/ref`). Estimativas boas reduzem economias descartadas depois e o retrabalho da equipe.

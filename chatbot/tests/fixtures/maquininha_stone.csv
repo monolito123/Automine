@@ -1,9 +1,0 @@
-Data da venda;Tipo;Bandeira;Qtd parcelas;Valor bruto;Valor da taxa;Valor líquido;Status
-02/10/2026;Débito;Visa;1;150,00;2,85;147,15;Aprovada
-02/10/2026;Crédito;Master;1;320,00;11,20;308,80;Aprovada
-03/10/2026;Crédito parcelado;Visa;3;900,00;40,50;859,50;Aprovada
-05/10/2026;Pix;-;1;80,00;0,60;79,40;Aprovada
-08/10/2026;Débito;Elo;1;95,00;1,81;93,19;Cancelada
-15/11/2026;Débito;Visa;1;210,00;3,99;206,01;Aprovada
-20/11/2026;Crédito;Visa;1;450,00;15,75;434,25;Aprovada
-28/12/2026;Crédito;Visa;10;1.200,00;66,00;1.134,00;Aprovada

@@ -14,7 +14,7 @@ A equipe fala com o robô pelo WhatsApp, a partir dos números em `ADMIN_NUMBERS
 - **Documentos de cliente encerrado:** 7 dias antes de cada eliminação da cláusula 9.5 (veja [abaixo](#documentos-depois-do-encerramento-cláusula-95)).
 - **Cadastro parado:** 7 dias antes de apagar os dados de quem começou o cadastro e não assinou (veja [abaixo](#cadastros-que-não-chegam-ao-contrato)). Também quando a pessoa pede para apagar.
 - **Erros:** qualquer falha numa conversa gera aviso com o número do cliente.
-- **Robô fora do ar:** quem avisa é o monitor externo, por e-mail ou outro canal configurado nele ([IMPLANTACAO.md](IMPLANTACAO.md#9-monitor-externo-gratuito)).
+- **Robô fora do ar:** quem avisa é o monitor externo, por e-mail ou outro canal configurado nele ([IMPLANTACAO.md](IMPLANTACAO.md#5-monitor-externo-gratuito)).
 
 ## A jornada do cliente
 
@@ -42,7 +42,7 @@ Para ajustar as taxas-alvo de maquininha e outros valores de referência das est
 
 Com o extrato da maquininha, o robô calcula quanto o cliente paga hoje em cada modalidade (débito, crédito à vista, parcelado, PIX) e mostra dois caminhos:
 
-- **Trocar sozinho** por uma oferta da vitrine: a economia sai na hora, calculada sobre as vendas reais do cliente e na faixa de volume certa de cada oferta. A vitrine traz as tabelas publicadas pela InfinitePay (recebimento na hora, em 1 dia útil ou sem antecipação) e pelo Mercado Pago (Point Pro 3, na hora; link de pagamento na hora, em 14 ou em 30 dias), em `automine_bot/data/ofertas.json`. Cada oferta tem um canal: maquininha só concorre com a venda presencial, gateway online só com a venda pela internet.
+- **Trocar sozinho** por uma oferta da vitrine: a economia sai na hora, calculada sobre as vendas reais do cliente e na faixa de volume certa de cada oferta. A vitrine traz as tabelas publicadas pela InfinitePay (recebimento na hora, em 1 dia útil ou sem antecipação) e pelo Mercado Pago (Point Pro 3, na hora; link de pagamento na hora, em 14 ou em 30 dias), em `worker/src/data/ofertas.json`. Cada oferta tem um canal: maquininha só concorre com a venda presencial, gateway online só com a venda pela internet.
 - **Negociar** com a maquininha atual: vai para a equipe validar com `/proposta`.
 
 O cliente escolhe. Aprovar um caminho descarta o outro, e os totais contam só o melhor dos dois, nunca a soma.
@@ -165,11 +165,12 @@ O contrato promete eliminar as cópias em até 30 dias depois do encerramento, g
 | Texto do histórico de mensagens | as conversas pelo canal oficial (aprovações, contestações, avisos) | junto com as provas de comissão; fica o registro de cada mensagem (número, sentido, tipo e data), sem o texto |
 
 - O `/encerrar` já mostra esse plano, com as datas. `/guardar <cliente>` mostra de novo.
-- A equipe recebe um aviso **7 dias antes** de cada eliminação, para baixar o que precisar (`/docs` e `/doc <id>`). Se a data já passou quando o aviso sai (cliente encerrado antes desta rotina existir, servidor parado), a eliminação fica para 7 dias depois do aviso: nada sai sem aviso.
+- A equipe recebe um aviso **7 dias antes** de cada eliminação, para baixar o que precisar (`/docs` e `/doc <id>`). Se a data já passou quando o aviso sai (cliente encerrado antes desta rotina existir, robô parado), a eliminação fica para 7 dias depois do aviso: nada sai sem aviso.
 - **Cobrança, contestação ou processo?** `/guardar <cliente> <motivo>` segura tudo até `/guardar <cliente> fim`. Ao liberar, cada eliminação ganha um aviso novo.
 - Eliminar apaga o arquivo e o que o robô leu dele (valores, resumo, nome do arquivo). Fica só o registro (tipo, competência, tamanho, hash e data), marcado com 🗑️ no `/docs`, para a auditoria.
 - **CPF fora do histórico:** o CPF digitado na conversa (no cadastro ou depois) é guardado mascarado no histórico de mensagens (`***.456.789-**`). O cadastro e o contrato guardam o CPF completo, porque precisam dele. O histórico gravado antes desta regra é mascarado uma vez, na primeira rotina diária.
-- Os backups guardam cópias por até 30 dias (`BACKUP_KEEP_DAYS` e `BACKUP_REMOTE_KEEP_DAYS`). Não aumente esses prazos: o Anexo IV promete que as cópias de segurança saem no rodízio seguinte. Se um backup antigo for restaurado, a rotina apaga de novo o que já tinha saído.
+- **Cópias de segurança:** a Cloudflare guarda o histórico do banco dos últimos 30 dias, para restaurar com `npm run restaurar` ([IMPLANTACAO.md](IMPLANTACAO.md#6-cópias-de-segurança-e-restauração)). O que sai do banco some desse histórico em até 30 dias, que é o rodízio prometido no Anexo IV. Se o banco for restaurado a um instante anterior, a rotina apaga de novo o que já tinha saído.
+- **No aparelho do gateway**, cada mensagem recebida fica guardada só até o robô confirmar que a recebeu. As poucas que o robô nunca confirma vão para `estado/nao-entregues` (o `npm run status` do gateway mostra quantas, para a equipe conferir) e saem sozinhas 30 dias depois.
 
 ## Cadastros que não chegam ao contrato
 
@@ -181,7 +182,7 @@ Quem começa o cadastro informa CNPJ, nome, CPF e e-mail e recebe um contrato co
 - **A pedido:** respondendo `APAGAR` (ou "apagar meus dados") antes de assinar, a pessoa apaga tudo na hora (LGPD, art. 18, VI) e a equipe é avisada. Se já houver contrato assinado em conferência ou guarda pedida, o pedido vai para a equipe, que responde em até 15 dias (registrado no `/lgpd`, com lembretes).
 - **Números que só mandaram mensagem**, sem confirmar a empresa, saem no mesmo prazo, sem aviso.
 - **Ficam de fora:** contrato assinado esperando `/ativar` ou `/recusar` (a equipe precisa decidir) e empresa que já foi cliente (essa segue a cláusula 9.5).
-- O que já chegou à equipe pelo WhatsApp (resumos e avisos) continua no celular dela; os backups saem no rodízio de 30 dias.
+- O que já chegou à equipe pelo WhatsApp (resumos e avisos) continua no celular dela. O histórico de restauração do banco perde o cadastro em até 30 dias.
 
 ## Pedidos do titular (LGPD)
 

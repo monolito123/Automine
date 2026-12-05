@@ -1,8 +1,0 @@
-# Só o necessário entra na imagem do bot (nada de segredos, dados ou sessão do WhatsApp)
-*
-!automine_bot/
-!certs/trust/
-!scripts/
-!requirements.txt
-**/__pycache__
-**/*.pyc

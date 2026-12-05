@@ -153,7 +153,7 @@ export async function route(sv: Services, s: Session, ev: Inbound): Promise<void
     await signups.eraseOnRequest(sv, s, ev, contact, client);
   } else if (privacy.applies(client, lgpd)) {
     // direitos do titular valem em qualquer fase, inclusive com o atendimento suspenso
-    privacy.handle(sv, s, ev, contact, client, lgpd!);
+    await privacy.handle(sv, s, ev, contact, client, lgpd!);
   } else if (client === null || client.status === ClientStatus.ONBOARDING) {
     await onboarding.handle(sv, s, ev, contact);
   } else if (client.status === ClientStatus.AWAITING_SIGNATURE) {

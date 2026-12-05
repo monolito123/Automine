@@ -39,7 +39,6 @@ Em ordem de impacto para a Automine (comissão por êxito: mais economia comprov
 - **Medição de compras só para o mesmo produto:** se o cliente trocou para outra marca mais barata por indicação da Automine, a economia não é medida nas notas; vale a presumida ou um `/realizado` da equipe.
 - **Boleto medido só no mesmo gateway:** se o cliente passou a emitir boletos por outro banco ou gateway, a economia não é medida (o extrato do novo emissor teria de ser ligado à economia); vale a presumida ou um `/realizado` da equipe. O mesmo vale para a venda online que mudou de gateway depois da negociação.
 - **Extratos lidos antes da separação por canal:** o que já estava no banco continua como uma adquirente só, com maquininha e venda online juntas. Para separar, peça o extrato de novo ao cliente.
-- **Declaração completa feita à mão:** o resumo dos dados sai na hora, mas a declaração completa (art. 19, II) e a cópia dos documentos ainda são montadas pela equipe (`/docs`), dentro do prazo de 15 dias que o robô controla. Um pacote automático (PDF com o cadastro, a lista de documentos e o histórico) pouparia esse trabalho.
 
 ## Observações sobre o que já existe
 

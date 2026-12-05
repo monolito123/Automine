@@ -191,14 +191,18 @@ Qualquer pessoa que fala com o robô pode, em qualquer fase (inclusive com o ate
 | A pessoa escreve | O robô faz |
 |---|---|
 | `MEUS DADOS`, "LGPD", "quais dados vocês têm sobre mim?" | manda na hora o resumo (art. 19, I): cadastro com CPF e e-mail mascarados, documentos guardados por tipo e período, contrato, economias, faturas, número de mensagens, para quê e até quando (com o contrato encerrado, a data de cada grupo da cláusula 9.5) |
-| `DECLARAÇÃO COMPLETA` ("cópia dos meus dados") | registra o pedido da declaração completa (art. 19, II) e avisa a equipe com urgência: prazo de 15 dias |
+| `DECLARAÇÃO COMPLETA` ("cópia dos meus dados") | gera e manda na hora a declaração completa (art. 19, II) em PDF: cada dado guardado com a origem (e "nenhum" quando não há registro), finalidades, bases legais, critérios (inclusive a suspensão automática da cláusula 5.3 e o direito de pedir revisão, art. 20), compartilhamento, guarda e direitos. Junto vai a cópia eletrônica em JSON (art. 19, § 3º), com o CPF e o e-mail completos, os contratos, os documentos, as economias, as faturas, as mensagens deste número e os pedidos LGPD. O pedido fica registrado como respondido, e a equipe recebe o PDF |
+| `CÓPIA DOS DOCUMENTOS` ("quero a cópia dos meus documentos") | devolve os arquivos que a pessoa mandou por este número e seguem guardados, 30 por vez, dos mais recentes aos mais antigos. Um novo pedido nas 24 horas seguintes continua de onde o anterior parou; com tudo enviado, um envio completo novo só 24 horas depois. A equipe vê o pedido no resumo do dia |
 | `CORRIGIR e-mail nome@empresa.com.br` ("atualizar meus dados") | registra o pedido de correção (art. 18, III) e repassa à equipe cada mensagem com o dado certo. Antes da assinatura, o cadastro tem o próprio *corrigir* |
 | `APAGAR MEUS DADOS` ("excluir meu cadastro") | antes da assinatura, `APAGAR` apaga na hora. Com contrato em vigor, explica que os dados são necessários para cumpri-lo (art. 7º, V), mostra o que acontece depois do encerramento e registra o pedido para a equipe. Com contrato encerrado, mostra o prazo de cada grupo de documentos |
 | `APAGAR` sozinho, depois de assinar | pergunta se a pessoa quer pedir a eliminação dos dados |
 
-- Cada pedido tem **15 dias** de prazo. A equipe recebe o aviso na hora, de novo 3 dias antes do vencimento e no atraso; o `/status` mostra quantos estão abertos.
+- **Só os dados da própria pessoa:** a declaração, a cópia em JSON e a cópia dos documentos de um número não trazem o CPF, o e-mail nem as mensagens de outros números da mesma empresa. Os documentos mandados por outros números (ou anexados pela equipe) só saem para quem os mandou; se a pessoa precisar deles (ela é orientada a responder *ESPECIALISTA*), a equipe recebe cada arquivo com `/doc <id>` e encaminha.
+- **Pedido repetido:** a mesma declaração é reenviada se o pedido se repetir em 24 horas. Os arquivos da declaração ficam guardados por 30 dias para esse reenvio e depois saem; o registro do pedido fica.
+- **Se a geração falhar** (o robô registra o erro no log do Worker), o pedido segue como antes: a equipe recebe o aviso urgente com o prazo de 15 dias, e o próximo pedido da pessoa tenta gerar de novo.
+- Correção e eliminação têm **15 dias** de prazo. A equipe recebe o aviso na hora, de novo 3 dias antes do vencimento e no atraso; o `/status` mostra quantos estão abertos.
 - A equipe responde pela conversa (pelo celular ou `/msg`) e registra: `/lgpd <cliente> ok [nº] [nota]`. `/lgpd` lista os abertos; `/lgpd <cliente>` mostra o histórico de pedidos do cliente.
-- O mesmo pedido repetido não gera novo aviso; o pedido e a resposta ficam na auditoria.
+- O mesmo pedido repetido não gera novo aviso; cada pessoa tem os seus pedidos, e o pedido e a resposta ficam na auditoria. No `/lgpd <cliente>`, as declarações geradas na hora aparecem como "respondido (pelo robô)".
 
 ## Comandos da equipe
 

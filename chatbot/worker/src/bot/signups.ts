@@ -156,6 +156,7 @@ export function eliminate(sv: Services, s: Session, client: Client, reason = "pr
     if (d.storage_path) files.add(d.storage_path);
     if (d.text_path) files.add(d.text_path);
   }
+  for (const path of privacy.sentFilePaths(client)) files.add(path);
   try {
     for (const path of [...files].sort()) sv.storage.delete(path);
   } catch (exc) {

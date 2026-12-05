@@ -18,7 +18,7 @@ A Automine só ganha comissão sobre a economia gerada. Por isso o robô registr
 
 Quando um contrato é encerrado, o robô continua faturando as economias implementadas até o fim da captura (cláusula 11.3), com o cliente vendo e pagando as faturas pelo WhatsApp. Ele também apaga as cópias dos documentos em até 30 dias (cláusula 9.5) e guarda só o que prova as comissões, pelos prazos do Anexo IV, sempre com aviso à equipe antes. Quem começa o cadastro e não assina tem os dados apagados depois de 90 dias sem resposta (LGPD), com aviso antes, ou na hora, se pedir.
 
-Os direitos do titular (LGPD) também passam pelo robô, em qualquer fase: *MEUS DADOS* traz na hora o resumo do que está guardado, para quê e até quando; declaração completa, correção e eliminação viram pedidos com prazo de 15 dias, lembrados à equipe (`/lgpd`). O CPF digitado na conversa fica mascarado no histórico, e o texto das conversas de clientes encerrados sai junto com as provas de comissão.
+Os direitos do titular (LGPD) também passam pelo robô, em qualquer fase: *MEUS DADOS* traz na hora o resumo do que está guardado, para quê e até quando; *DECLARAÇÃO COMPLETA* gera na hora o PDF com a origem, a finalidade e os critérios de cada dado, junto com a cópia em formato aberto (JSON); *CÓPIA DOS DOCUMENTOS* devolve os arquivos que a pessoa mandou. Correção e eliminação viram pedidos com prazo de 15 dias, lembrados à equipe (`/lgpd`). O CPF digitado na conversa fica mascarado no histórico, e o texto das conversas de clientes encerrados sai junto com as provas de comissão.
 
 ## Como funciona
 

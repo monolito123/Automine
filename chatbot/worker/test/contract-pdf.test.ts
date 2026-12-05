@@ -1,4 +1,3 @@
-import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { loadSettings } from "../src/config";
 import { SECTIONS } from "../src/contracts/clauses";
@@ -7,6 +6,7 @@ import { buildTerms, fillTemplate, type Terms } from "../src/contracts/terms";
 import { METRICS } from "../src/pdf/doc";
 import { decodeEntities, layoutLines, plain, inline, type TextStyle } from "../src/pdf/layout";
 import { fromWinAnsi } from "../src/pdf/winansi";
+import { pageTexts } from "./support/pdftext";
 
 const settings = loadSettings({ COMPANY_CNPJ: "45723174000110", COMPANY_REPRESENTANTE_NOME: "Maria Automine" });
 const client = {
@@ -21,27 +21,6 @@ const contact = { wa_id: "5511987654321", name: "Fulano de Tal", cpf: "529982247
 const CREATED = Date.UTC(2026, 11, 2, 15);
 
 const latin1 = (b: Uint8Array): string => Buffer.from(b).toString("latin1");
-
-/** Texto de cada página, na ordem em que é desenhado (só para PDFs gerados por nós). */
-function pageTexts(pdf: Uint8Array): string[] {
-  const src = latin1(pdf);
-  const out: string[] = [];
-  const re = /<< \/Filter \/FlateDecode \/Length (\d+) >>\nstream\n/g;
-  for (const m of src.matchAll(re)) {
-    const start = m.index! + m[0].length;
-    const data = inflateSync(Buffer.from(pdf.subarray(start, start + Number(m[1])))).toString("latin1");
-    let text = "";
-    const tok = /\((?:\\.|[^\\)])*\)|\[|\]|-?\d*\.?\d+|\/\w+|[A-Za-z*']+/g;
-    for (const t of data.match(tok) ?? []) {
-      if (t[0] === "(") {
-        const raw = t.slice(1, -1).replace(/\\([0-7]{3}|.)/g, (_, e: string) => (e.length === 3 ? String.fromCharCode(parseInt(e, 8)) : e));
-        text += fromWinAnsi(raw);
-      } else if (t === "Td" || t === "BT") text += " ";
-    }
-    out.push(text.replace(/\s+/g, " ").trim());
-  }
-  return out;
-}
 
 /** O texto como o PDF o mostra: sem marcas HTML e com as trocas de caracteres da fonte. */
 function shown(html: string): string {

@@ -58,8 +58,9 @@ No plano gratuito, cada tarefa tem 10 ms de CPU, e a Cloudflare tolera estouros 
 | Análise completa com 10 economias | 16 ms | uma vez por mês por cliente |
 | Conferir a assinatura gov.br | 19 ms | uma vez por cliente |
 | Gerar o PDF do contrato | 25 a 31 ms | uma vez por cliente |
+| Declaração completa da LGPD (PDF e cópia em JSON) | 11 a 17 ms; cerca de 30 ms com 5 mil mensagens no histórico do número (medido fora da Cloudflare) | só quando alguém pede, no máximo uma por pessoa a cada 24 horas |
 
-Todas terminaram sem interrupção. As que passam de 10 ms são raras: uma vez por cliente ou por mês. Planilhas grandes e fotos lidas pela IA também podem passar. O robô faz uma tarefa pesada por vez. Se a Cloudflare interromper uma tarefa, o robô tenta de novo até 3 vezes. Se falhar nas três, o cliente recebe uma mensagem de erro, e a equipe recebe um aviso urgente que cita esta seção.
+As medidas no robô publicado terminaram sem interrupção. As tarefas que passam de 10 ms são raras: uma vez por cliente, por mês ou por pedido de titular. Planilhas grandes e fotos lidas pela IA também podem passar. O robô faz uma tarefa pesada por vez. Se a Cloudflare interromper uma tarefa, o robô tenta de novo até 3 vezes. Se falhar nas três, o cliente recebe uma mensagem de erro, e a equipe recebe um aviso urgente que cita esta seção.
 
 Se esse aviso aparecer, ou se o registro do Worker (`npx wrangler tail`, ou os logs do Worker no painel da Cloudflare) mostrar tarefas com resultado `exceededCpu`, passe para o **Workers Paid**:
 

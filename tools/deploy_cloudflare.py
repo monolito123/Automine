@@ -86,6 +86,10 @@ export default {{
       let path = decodeURIComponent(url.pathname);
       if (path.endsWith("/")) path += "index.html";
       file = FILES[path];
+      if (!file && FILES[path + "/index.html"]) {{
+        url.pathname += "/";
+        return Response.redirect(url.toString(), 301);
+      }}
     }} catch {{
       file = undefined;
     }}

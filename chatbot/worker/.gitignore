@@ -1,0 +1,6 @@
+# segredos do desenvolvimento local (wrangler dev) e arquivos gerados pelo wrangler
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/
+dist/

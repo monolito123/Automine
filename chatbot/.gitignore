@@ -1,0 +1,18 @@
+# Segredos e dados de produção: nunca versionar
+.env
+*.p12
+*.pfx
+certs/private/
+
+# Gateway do WhatsApp: a sessão equivale ao login do número; estado = mensagens esperando o robô
+gateway/.env
+gateway/session/
+gateway/estado/
+gateway/gateway.log
+
+# Simulador local (npm run simulate -- --dados PASTA): banco, chave e arquivos recebidos
+worker/simulacao/
+
+# Dependências
+gateway/node_modules/
+worker/node_modules/

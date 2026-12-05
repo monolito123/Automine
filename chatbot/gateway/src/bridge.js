@@ -256,7 +256,7 @@ export class Bridge extends EventEmitter {
       if (!rec.lastSent || now - rec.lastSent < this.resendMs) continue
       if (rec.sends >= this.maxSends) {
         this.log.error({ id: rec.payload.id }, 'o robô nunca confirmou esta mensagem; guardada em estado/nao-entregues')
-        work.push(this.store.giveUp(rec.payload.id))
+        work.push(this.store.giveUp(rec.payload.id, now))
         continue
       }
       work.push(this.#queue(() => this.#sendEvent(rec)))

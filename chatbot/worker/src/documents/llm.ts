@@ -381,6 +381,11 @@ export class LLMReader {
     return this.settings.llm_enabled && (this.ai !== null || this.providerConfigured);
   }
 
+  /** Nomes dos modelos na ordem em que são tentados (para o /custos). */
+  get models(): string[] {
+    return this.candidates().map((c) => c.label);
+  }
+
   /** Modelos na ordem de tentativa: provedor externo, LLM_MODEL e o modelo de reserva. */
   private candidates(): Candidate[] {
     const s = this.settings;

@@ -17,7 +17,7 @@ import { ADMIN, CLIENT_CPF, CLIENT_WA, fixtureText, Harness, show, START, textPd
 import * as journey from "./support/journey";
 import { CNPJ, CNPJ_DIGITS, das, fileIn, occurrences, OTHER_WA, pdfStart, pgdas } from "./support/journey";
 
-// Erro simulado no cadastro (o antigo monkeypatch do pytest): só liga dentro do teste de erros.
+// Erro simulado no cadastro: só liga dentro do teste de erros.
 const boom = vi.hoisted(() => ({ on: false }));
 vi.mock("../src/bot/onboarding", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../src/bot/onboarding")>();
@@ -306,7 +306,9 @@ describe("administrador", () => {
     const ref = h.q((s) => s.first(Reference, "category = ? AND key = ?", "taxa_alvo", "debito")!);
     expect(ref.value).toBe(0.95);
     expect(ref.source).toBe("proposta Stone dez/26");
-    expect(await adminSays("/custos")).toContain("IA para documentos difíceis: desligada");
+    const custos = await adminSays("/custos");
+    expect(custos).toContain("IA para documentos difíceis: desligada");
+    expect(custos).toContain("Limites: US$ 2,00/dia · US$ 1,00/cliente/mês");
     expect(textsTo(await h.send(ADMIN, `/msg ${CNPJ_DIGITS} Olá do time Automine`), CLIENT_WA)).toContain("Olá do time");
     expect(await adminSays("/xyz")).toContain("Não conheço o comando");
     expect(await adminSays("bom dia")).toContain("/ajuda");

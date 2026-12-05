@@ -80,15 +80,49 @@ export class EventStore {
     return true
   }
 
-  /** Desiste do evento (o robô nunca confirmou): guarda em `nao-entregues/` para conferência. */
-  async giveUp (id) {
+  /**
+   * Desiste do evento (o robô nunca confirmou): guarda em `nao-entregues/` para conferência, com a data de hoje no
+   * arquivo, que conta o prazo de `pruneDead`.
+   */
+  async giveUp (id, now = Date.now()) {
     const key = String(id)
     if (!this.items.delete(key)) return
     await fs.mkdir(this.deadDir, { recursive: true })
+    const stamp = new Date(now)
     for (const ext of ['.json', '.bin']) {
       const name = `${safeName(key)}${ext}`
-      await fs.rename(path.join(this.dir, name), path.join(this.deadDir, name)).catch(() => {})
+      const dest = path.join(this.deadDir, name)
+      try {
+        await fs.rename(path.join(this.dir, name), dest)
+        await fs.utimes(dest, stamp, stamp)
+      } catch {
+        // mensagem sem arquivo (.bin) ou já movida
+      }
     }
+  }
+
+  /**
+   * Apaga de `nao-entregues/` o que está lá há mais de `maxAgeMs`. São cópias de mensagens de clientes (às vezes com
+   * documentos), e o contrato (Anexo IV) promete eliminar cópias operacionais em até 30 dias. Devolve quantas
+   * mensagens saíram.
+   */
+  async pruneDead (maxAgeMs, now = Date.now()) {
+    let names
+    try {
+      names = await fs.readdir(this.deadDir)
+    } catch (err) {
+      if (err.code === 'ENOENT') return 0
+      throw err
+    }
+    let removed = 0
+    for (const name of names) {
+      const file = path.join(this.deadDir, name)
+      const info = await fs.stat(file).catch(() => null)
+      if (!info?.isFile() || now - info.mtimeMs <= maxAgeMs) continue
+      await fs.rm(file, { force: true })
+      if (name.endsWith('.json')) removed++
+    }
+    return removed
   }
 }
 

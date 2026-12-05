@@ -203,6 +203,7 @@ describe("pipeline de documentos no Worker", () => {
       }));
     }) as unknown as typeof fetch;
     const llm = new LLMReader(settings, ai, fetcher);
+    expect(llm.models).toEqual(["kimi-k2.6", "@cf/google/gemma-4-26b-a4b-it"]); // o Workers AI fica de reserva
     const [doc] = await pipe(llm).ingest(s, { client, contact: null, data: new Uint8Array([0xff, 0xd8, 7]), filename: "x.jpg", mime: "image/jpeg" });
     expect(doc!.kind).toBe("conta_energia");
     expect(ai.calls.length).toBe(0);

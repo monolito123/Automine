@@ -199,6 +199,26 @@ test('evento sem confirmação é reenviado e, depois do limite, guardado à par
   assert.deepEqual(dead, ['R1.json'])
 })
 
+test('mensagens não entregues saem 30 dias depois de o gateway desistir delas', async () => {
+  const DAY = 24 * 3600_000
+  const t0 = Date.UTC(2026, 11, 1)
+  const dir = await tempDir()
+  const store = new EventStore(dir)
+  await store.load()
+  await store.add({ event: 'message', id: 'A', from: '5511988887777', type: 'text', text: 'oi' })
+  await store.add({ event: 'message', id: 'B', from: '5511988887777', type: 'document' }, Buffer.from('%PDF-1.4'))
+  await store.giveUp('A', t0)
+  await store.giveUp('B', t0 + 10 * DAY)
+  const deadDir = path.join(dir, 'nao-entregues')
+  assert.deepEqual((await fs.readdir(deadDir)).sort(), ['A.json', 'B.bin', 'B.json'])
+  assert.equal(await store.pruneDead(30 * DAY, t0 + 30 * DAY), 0) // no limite do prazo, ainda fica
+  assert.equal(await store.pruneDead(30 * DAY, t0 + 31 * DAY), 1)
+  assert.deepEqual((await fs.readdir(deadDir)).sort(), ['B.bin', 'B.json'])
+  assert.equal(await store.pruneDead(30 * DAY, t0 + 41 * DAY), 1)
+  assert.deepEqual(await fs.readdir(deadDir), [])
+  assert.equal(await new EventStore(await tempDir()).pruneDead(30 * DAY), 0) // pasta ainda não existe
+})
+
 test('registro de enviadas: o mesmo id não é enviado duas vezes, nem depois de reiniciar', async (t) => {
   const dir = await tempDir()
   const log = new SentLog(dir, 3)

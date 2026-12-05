@@ -65,6 +65,8 @@ if (problems.length) {
 const EXIT_REPLACED = 3
 /** Quanto um envio espera o WhatsApp reconectar antes de devolver ao robô (que tenta de novo mais tarde). */
 const WAIT_WHATSAPP_MS = 60_000
+/** Cópias de mensagens que o robô nunca confirmou (estado/nao-entregues): saem em 30 dias, como promete o Anexo IV. */
+const DEAD_KEEP_MS = 30 * 24 * 3600_000
 
 const state = {
   sock: null,
@@ -414,10 +416,21 @@ function shutdown (code = 0) {
 
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => shutdown(0))
 
+async function pruneUndelivered () {
+  try {
+    const removed = await events.pruneDead(DEAD_KEEP_MS)
+    if (removed) log.info({ apagadas: removed }, 'mensagens não entregues com mais de 30 dias apagadas de estado/nao-entregues')
+  } catch (err) {
+    log.warn({ err: err.message }, 'não consegui limpar estado/nao-entregues')
+  }
+}
+
 const pending = await events.load()
 await sentLog.load()
 for (const wa of sentLog.waIds()) sentIds.add(wa)
 if (pending) log.info({ pendentes: pending }, 'mensagens recebidas esperando o robô; vão na próxima conexão')
+await pruneUndelivered()
+setInterval(pruneUndelivered, 6 * 3600_000).unref()
 
 bridge.on('send', (frame) => {
   handleSend(frame).catch((err) => log.error({ err: err.message }, 'erro no envio'))

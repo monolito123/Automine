@@ -1515,12 +1515,14 @@ function cmdCosts(ctx: Ctx): string {
   );
   const sent = s.count(OutboxMessage, "sent_at >= ?", monthStart);
   const active = s.count(Client, "status IN (?, ?)", ClientStatus.ACTIVE, ClientStatus.LOCKED);
-  const llm = sv.settings.llm_enabled && sv.llm !== null ? `ligada (${sv.settings.llm_model})` : "desligada (custo zero)";
+  const usd = (v: number) => `US$ ${fmtFixed(v, 2).replace(".", ",")}`;
+  const models = sv.settings.llm_enabled && sv.llm !== null ? sv.llm.models : [];
+  const llm = models.length ? `ligada (${models.join(", depois ")})` : "desligada (custo zero)";
   return [
     `💸 *Custos do mês* (${pad2(local.month)}/${local.year})`,
     `IA para documentos difíceis: ${llm}`,
-    `Gasto com IA: US$ ${fmtFixed(spent(monthStart), 2)} no mês · US$ ${fmtFixed(spent(dayStart), 2)} hoje · ${calls} chamada(s)`,
-    `Limites: US$ ${fmtFixed(sv.settings.llm_budget_day_usd, 2)}/dia · US$ ${fmtFixed(sv.settings.llm_budget_client_month_usd, 2)}/cliente/mês`,
+    `Gasto com IA: ${usd(spent(monthStart))} no mês · ${usd(spent(dayStart))} hoje · ${calls} chamada(s)`,
+    `Limites: ${usd(sv.settings.llm_budget_day_usd)}/dia · ${usd(sv.settings.llm_budget_client_month_usd)}/cliente/mês`,
     `Documentos lidos: ${docs} (${docs - iaDocs} só com leitura local)`,
     `Mensagens enviadas: ${sent} · clientes ativos: ${active}`,
     "Servidor: Cloudflare Worker + Durable Object no plano gratuito (sem VPS)",

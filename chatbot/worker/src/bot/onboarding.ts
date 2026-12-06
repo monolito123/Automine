@@ -4,6 +4,7 @@ import type { CompanyInfo } from "../cnpj";
 import { create, type Session } from "../db/orm";
 import { Client, ClientStatus, Contact, audit, titleCase } from "../models";
 import { cleanCnpj, clip, fmtCnpj, fmtCpf, fmtFixed, maskCpf, normalize, onlyDigits, validCnpj, validCpf, validEmail } from "../util";
+import * as assistant from "./assistant";
 import { isNo, isYes, notifyAdmin, plansMenu, planText, say } from "./common";
 import type { Inbound, Services } from "./context";
 import * as contractFlow from "./contractFlow";
@@ -83,11 +84,32 @@ async function novo(sv: Services, s: Session, _ev: Inbound, contact: Contact, _c
 async function aguardandoCnpj(sv: Services, s: Session, _ev: Inbound, contact: Contact, _client: Client | null, text: string): Promise<void> {
   const cnpj = cleanCnpj(text);
   if (cnpj.length !== 14 || !validCnpj(cnpj)) {
-    say(s, contact.wa_id, texts.ASK_CNPJ_AGAIN);
+    if (!(await prospectReply(sv, s, contact, text))) say(s, contact.wa_id, texts.ASK_CNPJ_AGAIN);
     return;
   }
   contact.privacy_ack_at = contact.privacy_ack_at || sv.now();
   await receiveCnpj(sv, s, contact, cnpj);
+}
+
+/**
+ * Pergunta de quem ainda não mandou o CNPJ ("quanto custa?", "é seguro?"): a IA responde pelas regras do serviço, sem
+ * dado de cliente nenhum, e o cadastro continua. Número com cara de CNPJ errado fica com o pedido de sempre.
+ */
+async function prospectReply(sv: Services, s: Session, contact: Contact, text: string): Promise<boolean> {
+  if ((text.match(/\d/g) || []).length >= 8) return false;
+  const reply = await assistant.understand(sv, s, contact, null, text);
+  if (reply === null) return false;
+  if (reply.acao === "especialista") {
+    notifyAdmin(
+      sv, s, "pedido_especialista",
+      `${contact.profile_name || contact.wa_id} (${contact.wa_id}), ainda no cadastro, perguntou: “${clip(text, 200)}”`,
+      { urgent: true },
+    );
+    say(s, contact.wa_id, texts.ASK_SPECIALIST + "\n\nSe quiser adiantar, me envie o *CNPJ* da empresa.");
+    return true;
+  }
+  say(s, contact.wa_id, (reply.resposta ? `${reply.resposta}\n\n` : "") + "Para começar, me envie o *CNPJ* da empresa.");
+  return true;
 }
 
 async function receiveCnpj(sv: Services, s: Session, contact: Contact, cnpj: string): Promise<void> {
@@ -326,7 +348,7 @@ export const CORRECTION_MENU = "O que você quer corrigir?\n*1* Empresa (CNPJ)\n
 
 async function confirmarDados(sv: Services, s: Session, _ev: Inbound, contact: Contact, client: Client | null, text: string): Promise<void> {
   if (isYes(text) || ["gerar", "gerar contrato"].includes(normalize(text))) {
-    await contractFlow.issueContract(sv, s, client!, contact);
+    await contractFlow.requestContract(sv, s, client!, contact);
     return;
   }
   if (isNo(text) || normalize(text).startsWith("corrig")) {
@@ -360,6 +382,16 @@ function aguardandoVinculo(_sv: Services, s: Session, _ev: Inbound, contact: Con
   say(s, contact.wa_id, "Seu pedido de acesso está com a equipe. Assim que for autorizado, aviso por aqui. 🙂");
 }
 
+/** Contrato à espera dos dados da Automine (`contractFlow.requestContract`). */
+async function aguardandoEmissao(sv: Services, s: Session, _ev: Inbound, contact: Contact, client: Client | null, text: string): Promise<void> {
+  if (client === null) {
+    contact.state = "aguardando_cnpj";
+    say(s, contact.wa_id, "Me envie o *CNPJ* da empresa.");
+    return;
+  }
+  await contractFlow.handleHeld(sv, s, contact, client, text);
+}
+
 export function repeatQuestion(s: Session, contact: Contact, client: Client | null): void {
   const prompts: Record<string, string> = {
     aguardando_cnpj: "Me envie o *CNPJ* da empresa.",
@@ -372,6 +404,7 @@ export function repeatQuestion(s: Session, contact: Contact, client: Client | nu
     escolher_plano: plansMenu(),
   };
   if (contact.state === "confirmar_dados" && client) say(s, contact.wa_id, confirmationText(contact, client));
+  else if (contact.state === contractFlow.ISSUE_HOLD) say(s, contact.wa_id, contractFlow.HOLD_TEXT);
   else if (contact.state in prompts) say(s, contact.wa_id, prompts[contact.state]!);
 }
 
@@ -393,6 +426,7 @@ const STATES: Record<string, Handler> = {
   confirmar_dados: confirmarDados,
   corrigir_dados: corrigirDados,
   aguardando_vinculo: aguardandoVinculo,
+  aguardando_emissao: aguardandoEmissao,
 };
 
 export function describePlan(client: Client): string {

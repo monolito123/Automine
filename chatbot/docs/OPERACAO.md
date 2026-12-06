@@ -9,6 +9,10 @@ A equipe fala com o robô pelo WhatsApp, a partir dos números em `ADMIN_NUMBERS
 - **Documentos que pedem conferência** (`ADMIN_FORWARD_DOCS=revisar`): o arquivo e o que o robô entendeu dele.
 - **Economias encontradas:** aviso na hora se passarem de R$ 2.000 por mês (`URGENT_SAVING_BRL`).
 - **Economia medida:** quando os documentos do mês medem uma economia implementada (veja [abaixo](#economia-medida-nos-documentos-cláusula-73)). Se a medição ficar abaixo da metade do esperado, o aviso é urgente e o cliente não recebe nada até a equipe olhar.
+- **Relatório de economia enviado:** um aviso por cliente, com a economia realizada e a economia aproximada da Automine. Se a comparação com o mês anterior der negativa, o aviso é urgente.
+- **Contrato esperando os dados da Automine:** aviso urgente quando um cliente confirma o cadastro e falta `COMPANY_CNPJ`, `COMPANY_ENDERECO` ou `COMPANY_REPRESENTANTE_NOME` (veja [abaixo](#contrato-com-os-dados-da-automine)).
+- **Fatura sem PIX:** aviso urgente quando a fatura sai sem a `COMPANY_PIX_CHAVE`, e de novo se o cliente pedir o PIX dela.
+- **Taxas do Banco Central indisponíveis:** um aviso, se o robô nunca conseguiu baixar as taxas da semana ou se a última conferência tem mais de 14 dias. O relatório sai sem a comparação com o mercado até a consulta voltar.
 - **Medição divergente:** chegou um documento que dá outro valor para um mês já faturado ou lançado pela equipe. O robô não muda nada sozinho; avisa uma vez.
 - **Tabela de maquininha a conferir:** 7 dias antes de a tabela de uma oferta vencer e no dia do vencimento.
 - **Documentos de cliente encerrado:** 7 dias antes de cada eliminação da cláusula 9.5 (veja [abaixo](#documentos-depois-do-encerramento-cláusula-95)).
@@ -21,9 +25,20 @@ A equipe fala com o robô pelo WhatsApp, a partir dos números em `ADMIN_NUMBERS
 ```
 cadastro (CNPJ, representante) → contrato PDF → assinatura gov.br → acesso liberado
    → documentos do diagnóstico → economias imediatas → validação da equipe → aprovação do cliente
-   → implementação → todo mês: documentos → demonstrativo + fatura PIX
+   → implementação → todo mês: documentos → demonstrativo + fatura PIX → relatório de economia
    → encerramento: faturas até o fim da captura de cada economia (cláusula 11.3)
 ```
+
+## Contrato com os dados da Automine
+
+O contrato sai preenchido com os dados do cliente (do cadastro e da consulta do CNPJ) e com os da Automine (segredos `COMPANY_*`, [IMPLANTACAO.md](IMPLANTACAO.md#2-segredos-e-dados-da-automine)). Sem o CNPJ, a sede ou o nome de quem assina pela Automine, o contrato não sai incompleto:
+
+- o cliente fica sabendo que o contrato está sendo preparado e chega pelo WhatsApp; pode corrigir os dados dele enquanto espera (*2*);
+- a equipe recebe um aviso urgente com o que falta, e o `/status` mostra quantos contratos estão esperando;
+- gravado o dado que faltava (`npx wrangler secret put <NOME>`), o robô emite e envia sozinho cada contrato que esperava, em até 5 minutos e sem novo `deploy` (na hora, se o cliente mandar mensagem antes);
+- enquanto espera, o prazo de 90 dias para apagar cadastros parados não corre contra o cliente.
+
+O acesso às funções (documentos, economias, faturas e relatórios) só é liberado depois que o robô confere a assinatura gov.br no PDF devolvido ([CONTRATO.md](CONTRATO.md#assinatura-govbr-como-funciona)).
 
 ## Ciclo de cada economia (OP-n)
 
@@ -142,6 +157,64 @@ Comandos: `/bloquear <cliente> motivo` (bloqueio manual, que só a equipe libera
 - Para faturas atrasadas, o robô lembra o cliente com 1, 7 e 15 dias de atraso. Aos 15 dias, a equipe é avisada (cláusula 8.5 permite suspender). Se o contrato já acabou, não há o que suspender: o aviso fala em protesto da duplicata (cláusula 8.4) e em negativação com aviso prévio (cláusula 8.5), e a decisão é da equipe.
 - Confirmou o PIX no banco? `/pago FAT-2027-3`. Errou algo? `/cancelar FAT-2027-3 motivo` e `/fatura <cliente> 2027-01` para reemitir.
 - O cliente pede a segunda via com `PIX`.
+- **Sem a `COMPANY_PIX_CHAVE`**, a fatura sai sem o PIX copia e cola, o cliente fica sabendo que o código chega em seguida e a equipe recebe um aviso urgente. Gravada a chave, a rotina do dia seguinte gera o código de cada fatura em aberto e manda ao cliente.
+
+## Relatório mensal de economia
+
+No mesmo dia da fatura, logo depois dela, cada cliente ativo recebe o **relatório de economia** do mês faturado: o PDF (`Relatorio-REL-AAAA-n.pdf`) e um resumo no WhatsApp. O primeiro é o do mês em que o contrato começou.
+
+**O que vai no relatório:**
+
+- **Economia realizada** no mês, a mesma da fatura, e a acumulada desde o início.
+- **Custos do mês** por frente (maquininha por modalidade, energia por kWh, compras por produto, tarifas e juros do banco) e os **custos ocultos**: aluguel, antecipação, tarifas, juros e multas.
+- **Comparação com o relatório anterior.** No primeiro relatório, a comparação é com o mês anterior, pelos documentos que o cliente já mandou. Cada custo é comparado pelo preço unitário, aplicado ao volume do mês atual. Assim, vender ou consumir mais não esconde a queda do preço, e vender menos não vira economia. Na maquininha, a conta é feita modalidade por modalidade: vender mais no débito, que é mais barato, não conta como economia.
+- **Economia aproximada da Automine:** só entram as frentes com economia implementada entre os dois meses. O resto aparece como "demais frentes". A comissão segue o demonstrativo da fatura (cláusula 8.1), não o relatório.
+- **Economias novas** encontradas no mês, com o convite para aprovar (*2*).
+- **Comparação com o mercado**, sempre com a fonte e a data (veja [abaixo](#comparação-com-o-mercado-dados-públicos)).
+
+**Quando não sai:**
+
+- Cliente sem nada para mostrar no mês (sem custo lido, economia ou comparação) não recebe relatório, e a rotina não tenta de novo.
+- Cliente suspenso não recebe; ao voltar, recebe o do ciclo seguinte.
+- Se a geração for interrompida 3 vezes (tempo de processamento), a equipe recebe um aviso urgente.
+
+Em qualquer desses casos, a equipe manda o relatório de um mês com `/relatorio <cliente> AAAA-MM enviar`.
+
+**Pela equipe:** `/relatorio <cliente> [AAAA-MM]` gera a prévia só para quem pediu (sem o mês, vale o mês anterior). Com `enviar` no fim, o relatório vai ao cliente. Refazer o mesmo mês mantém o código.
+
+**Pelo cliente:** *8* no menu, ou um pedido escrito ("me manda o relatório de economia"), devolve o último relatório enviado. Antes do primeiro, o robô diz a data em que ele sai.
+
+## Comparação com o mercado (dados públicos)
+
+O robô compara os custos ocultos do cliente com fontes públicas que podem ser conferidas:
+
+| Fonte | O que compara | Atualização |
+|---|---|---|
+| **Banco Central**: taxas de juros de operações de crédito, por banco (dados abertos, sem chave) | a taxa de antecipação contratada contra a de cada banco na antecipação de recebíveis de cartão; os juros do banco do cliente (cheque especial e conta garantida) contra a mediana dos bancos, com a alternativa do capital de giro | toda semana, na rotina do dia |
+| **Tabelas públicas das maquininhas e gateways** (a vitrine, `/ofertas`) | taxas por modalidade, nas vendas reais do cliente | a equipe confere cada tabela a cada 120 dias |
+| **Preços pagos por outras empresas clientes** (anônimos, mediana de pelo menos 3 empresas) | preço de compra do mesmo produto | a cada análise |
+
+- `/mercado` mostra as taxas da semana em uso: a mediana, os 25% mais baratos, a menor e a maior de cada modalidade. `/mercado atualizar` consulta o Banco Central na hora.
+- Semana com mais de 60 dias sai das comparações. Sem internet ou com a API fora do ar, vale a semana guardada.
+- `MARKET_DATA=0` desliga a consulta.
+
+**Por que não busca no Google:** a API de busca do Google fechou para novos clientes e encerra em 1º/1/2027, e raspar a página de resultados viola os termos de uso. Para a equipe pesquisar preços de concorrentes, há o `/pesquisar <termos>`, opcional, pela API do Brave (segredo `BRAVE_SEARCH_KEY`, [CUSTOS.md](CUSTOS.md#dados-públicos-e-busca-na-web)). Os resultados vão só para a equipe. Não ponha nome, CNPJ ou outro dado de cliente na busca: os termos vão para o Brave. Um preço achado na web só chega ao cliente depois de conferido na fonte e cadastrado: tabela de maquininha com `/oferta nova`, valor de referência com `/ref`.
+
+## Conversa com IA
+
+Mensagem com mais de 3 palavras vai primeiro para a IA, que entende o pedido inteiro. Mensagens curtas ("oi", "2", "contrato", "PIX") seguem pelas palavras-chave do menu, sem gastar IA. A IA pode:
+
+- **responder** com os dados do próprio cliente (empresa, plano, economias, faturas em aberto, documentos pendentes, último relatório) e com as regras do serviço;
+- **levar ao item do menu** certo (documentos, economias, faturas, PIX, contrato, relatório, dúvidas), respeitando a suspensão;
+- **chamar a equipe** quando a resposta não está nos dados: o cliente recebe a mensagem de especialista e a equipe, um aviso urgente com a pergunta.
+
+**Proteções:**
+
+- Todo valor em R$, percentual e link da resposta tem de estar nos dados do cliente ou nas regras. Os links só podem ser dos domínios da Automine, do assinador e do gov.br. Se não estiverem, a resposta é descartada e o cliente recebe o menu.
+- A IA não aprova, não contesta e não paga nada. Uma ação fora da lista é ignorada. Ela também nunca pede senha, código ou dados de cartão.
+- Cada número tem até 30 respostas da IA por dia. A IA da conversa também respeita os tetos de gasto (`LLM_BUDGET_*`). Passado um limite, o robô volta ao menu de sempre.
+- Quem ainda está no cadastro tira dúvidas sobre o serviço (planos, comissão, assinatura) sem dado de nenhum cliente, e o robô volta a pedir o CNPJ. Mensagem com CNPJ ou outro número longo não vai para a IA.
+- O uso fica registrado com o propósito "conversa" no `/custos`. `LLM_CHAT=0` desliga a conversa com IA e mantém a leitura de documentos.
 
 ## Depois do encerramento: cobrança até o fim da captura (cláusula 11.3)
 
@@ -234,7 +307,10 @@ Qualquer pessoa que fala com o robô pode, em qualquer fase (inclusive com o ate
 | `/descartar OP-n` · `/aprovar OP-n` · `/implementado OP-n [AAAA-MM]` · `/realizado OP-n <valor> [AAAA-MM]` | ciclo da economia |
 | `/fatura <cliente> [AAAA-MM]` · `/pago FAT-…` · `/cancelar FAT-… <motivo>` | faturas |
 | `/ref [categoria.chave valor [fonte]]` | valores de referência das estimativas |
-| `/custos` | gasto com IA (se estiver ligada) |
+| `/relatorio <cliente> [AAAA-MM] [enviar]` | relatório de economia: prévia para a equipe ou, com `enviar`, para o cliente |
+| `/mercado [atualizar]` | taxas de juros para empresas no Banco Central, as usadas no relatório |
+| `/pesquisar <termos>` | busca na web para conferir preços de concorrentes (opcional, `BRAVE_SEARCH_KEY`) |
+| `/custos` | gasto com IA (leitura de documentos e conversa) |
 | `/resumo` | resumo do dia agora |
 
 ## Responder pelo celular

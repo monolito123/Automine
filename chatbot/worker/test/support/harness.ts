@@ -55,6 +55,7 @@ export function testSettings(env: Record<string, string> = {}): Settings {
     COMPANY_PIX_CHAVE: "vendas@automine.com.br",
     COMPANY_ENDERECO: "Av. Paulista, 1000 — São Paulo/SP",
     LLM_ENABLED: "0",
+    MARKET_DATA: "0",
     ...env,
   });
 }
@@ -153,7 +154,16 @@ export interface HarnessOptions {
   lookupCnpj?: (cnpj: string) => Promise<CompanyInfo | null>;
   /** início dos ids das mensagens simuladas (com o banco guardado, cada execução precisa de ids novos) */
   idPrefix?: string;
+  /** fetch dos dados públicos e da IA externa; padrão: sem rede (qualquer chamada falha) */
+  fetcher?: typeof fetch;
+  /** binding do Workers AI (falso nos testes da conversa com IA) */
+  ai?: import("../../src/app").AiLike | null;
 }
+
+/** Nos testes nada sai para a internet: quem precisa de rede passa um fetch falso. */
+export const offlineFetch: typeof fetch = async (input) => {
+  throw new Error(`sem rede nos testes: ${String(input instanceof Request ? input.url : input)}`);
+};
 
 export class Harness {
   history: Sent[] = [];
@@ -173,7 +183,8 @@ export class Harness {
     const sql = opts.sql ?? new NodeSql();
     setupDatabase(sql);
     const sv = buildServices(settings, sql, {
-      lookupCnpj: opts.lookupCnpj ?? offlineLookup, pdfToText: fakePdfToText, trust: pki.trust, ai: null,
+      lookupCnpj: opts.lookupCnpj ?? offlineLookup, pdfToText: fakePdfToText, trust: pki.trust, ai: opts.ai ?? null,
+      fetcher: opts.fetcher ?? offlineFetch,
     });
     const h = new Harness(sv, sql, pki, opts.start ?? START);
     if (opts.idPrefix) h.idPrefix = opts.idPrefix;

@@ -2,7 +2,7 @@
  * Configuração lida das variáveis do Worker (`vars` do wrangler.jsonc) e dos segredos (`wrangler secret put`).
  * Nenhum segredo fica no código. Padrões pensados para custo zero no plano gratuito da Cloudflare.
  */
-import { onlyDigits } from "./util";
+import { onlyDigits, validCnpj } from "./util";
 
 export interface Company {
   razao_social: string;
@@ -64,6 +64,14 @@ export interface Settings {
   llm_provider_prices: [number, number];
   llm_budget_client_month_usd: number;
   llm_budget_day_usd: number;
+  /** A IA também responde as mensagens livres (o que não é comando nem opção do menu), dentro dos mesmos tetos. */
+  llm_chat: boolean;
+
+  // Dados públicos de mercado
+  /** Taxas de juros por banco do Banco Central (semanais, sem chave), para o relatório e o /mercado. */
+  market_data: boolean;
+  /** Chave da API de busca do Brave (opcional): libera o /pesquisar da equipe. Sem ela, o comando avisa. */
+  search_api_key: string;
 
   // Contrato e assinatura
   /** Chave (PKCS#8 PEM) e certificado (PEM) da Automine para a assinatura própria do contrato — opcionais. */
@@ -191,6 +199,9 @@ export function loadSettings(env: Env): Settings {
     llm_provider_prices: providerPrices(str(env, "LLM_PROVIDER_PRICES")),
     llm_budget_client_month_usd: float(env, "LLM_BUDGET_CLIENT_MONTH_USD", 1.0),
     llm_budget_day_usd: float(env, "LLM_BUDGET_DAY_USD", 2.0),
+    llm_chat: bool(env, "LLM_CHAT", true),
+    market_data: bool(env, "MARKET_DATA", true),
+    search_api_key: str(env, "BRAVE_SEARCH_KEY"),
     signing_key_pem: str(env, "SIGNING_KEY_PEM"),
     signing_cert_pem: str(env, "SIGNING_CERT_PEM"),
     signature_policy: str(env, "SIGNATURE_POLICY", "review"),
@@ -214,6 +225,18 @@ export function loadSettings(env: Env): Settings {
   };
 }
 
+/**
+ * Dados da Automine sem os quais o contrato não sai: a qualificação da contratada (CNPJ, sede e quem assina por ela).
+ * Devolve os nomes das variáveis que faltam; enquanto faltar alguma, o contrato espera e a equipe é avisada.
+ */
+export function missingContractData(co: Company): string[] {
+  const out: string[] = [];
+  if (!co.cnpj || !validCnpj(co.cnpj)) out.push("COMPANY_CNPJ");
+  if (!co.endereco) out.push("COMPANY_ENDERECO");
+  if (!co.representante_nome) out.push("COMPANY_REPRESENTANTE_NOME");
+  return out;
+}
+
 /** Configuração que funciona, mas merece atenção (aparece no /status do administrador e no /health do gateway). */
 export function configWarnings(s: Settings, hasLlm: boolean): string[] {
   const out: string[] = [];
@@ -221,9 +244,11 @@ export function configWarnings(s: Settings, hasLlm: boolean): string[] {
   else if (s.gateway_token.length < 24) out.push("GATEWAY_TOKEN curto: use pelo menos 24 caracteres (openssl rand -hex 24)");
   if (!s.storage_key) out.push("STORAGE_KEY não configurada: os documentos usam uma chave gerada e guardada no próprio banco");
   if (!s.admin_numbers.length) out.push("ADMIN_NUMBERS vazio: os avisos vão para a conversa “comigo” do número do robô");
-  if (!s.company.cnpj || !s.company.representante_nome) {
-    out.push("dados da Automine incompletos (COMPANY_CNPJ, COMPANY_REPRESENTANTE_NOME): eles vão no contrato");
+  const missing = missingContractData(s.company);
+  if (missing.length) {
+    out.push(`dados da Automine incompletos (${missing.join(", ")}): os contratos esperam até eles serem configurados`);
   }
+  if (!s.company.pix_chave) out.push("COMPANY_PIX_CHAVE não configurada: as faturas saem sem o PIX copia e cola");
   if (s.llm_enabled && !hasLlm) out.push("IA ligada, mas sem o binding AI nem provedor externo: documentos difíceis ficam para a equipe");
   return out;
 }

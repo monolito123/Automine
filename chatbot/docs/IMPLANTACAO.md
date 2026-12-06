@@ -96,6 +96,8 @@ npx wrangler secret put COMPANY_REPRESENTANTE_CPF
 npx wrangler secret put COMPANY_PIX_CHAVE
 ```
 
+Sem o CNPJ, a sede ou o nome do representante, o contrato não sai: o cliente fica sabendo que o contrato chega em seguida, a equipe recebe um aviso, e o robô envia sozinho cada contrato que esperava assim que o dado for gravado. Sem a chave PIX, as faturas saem sem o PIX copia e cola, e o código vai ao cliente na rotina do dia seguinte à gravação da chave. O `/status` mostra o que falta.
+
 Os outros dados (razão social, e-mail, WhatsApp de vendas, site, foro) já vêm preenchidos com os da Automine. Para mudar algum, grave do mesmo jeito (`COMPANY_EMAIL`, `COMPANY_WHATSAPP`, `COMPANY_SITE`, `COMPANY_CIDADE_FORO`, `COMPANY_RAZAO_SOCIAL`, `COMPANY_REPRESENTANTE_CARGO`, `COMPANY_PIX_CIDADE`).
 
 **Certificado A1 da Automine (opcional).** Com um e-CNPJ, o robô pré-assina cada contrato antes de enviar:
@@ -105,6 +107,12 @@ npm run pfx -- caminho/do/certificado.pfx
 ```
 
 O comando pede a senha do certificado e grava a chave e o certificado como segredos, sem salvar nada no disco.
+
+**Busca na web da equipe (opcional).** O `/pesquisar` usa a API de busca do Brave, que cobra por uso, com um crédito mensal de US$ 5, e pede cartão ([CUSTOS.md](CUSTOS.md#dados-públicos-e-busca-na-web)). Crie a chave em api-dashboard.search.brave.com e grave:
+
+```bash
+npx wrangler secret put BRAVE_SEARCH_KEY
+```
 
 Os segredos valem na hora, sem novo `deploy`. Os ajustes que não são segredo estão no fim deste guia.
 
@@ -297,6 +305,8 @@ Mude em `vars`, no `chatbot/worker/wrangler.jsonc`, e rode `npx wrangler deploy`
 | `LLM_MODEL`, `LLM_FALLBACK_MODEL` | Gemma 4 26B | modelo do Workers AI e o de reserva (veja [CUSTOS.md](CUSTOS.md)) |
 | `LLM_PROVIDER_URL`, `LLM_PROVIDER_MODEL`, `LLM_PROVIDER_PRICES` | vazio | provedor de IA externo, como Kimi ou DeepSeek; a chave vai no segredo `LLM_PROVIDER_KEY` |
 | `LLM_BUDGET_DAY_USD`, `LLM_BUDGET_CLIENT_MONTH_USD` | `2`, `1` | tetos de gasto com IA, por dia e por cliente por mês |
+| `LLM_CHAT` | `1` | a IA também responde mensagens livres, até 30 por número por dia ([OPERACAO.md](OPERACAO.md#conversa-com-ia)); `0` deixa só o menu |
+| `MARKET_DATA` | `1` | baixa toda semana as taxas de juros dos bancos no Banco Central, para o relatório mensal e o `/mercado` |
 | `HEALTHCHECK_MINUTES` | `5` | intervalo do sinal para o monitor externo |
 
 ## Problemas comuns

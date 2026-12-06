@@ -239,8 +239,12 @@ export async function generateInvoice(sv: Services, s: Session, client: Client, 
   audit(s, actor, "fatura_emitida", client.id, "invoice", inv.id, { valor: feeTotal, periodo: comp });
   notifyAdmin(
     sv, s, "fatura",
-    `Fatura ${inv.code} (${competenceLabel(comp)}): economia ${brl(saving)} · comissão ${brl(feeTotal)} · vence ${fmtDate(inv.due_date)}.`,
-    { client },
+    `Fatura ${inv.code} (${competenceLabel(comp)}): economia ${brl(saving)} · comissão ${brl(feeTotal)} · vence ${fmtDate(inv.due_date)}.` +
+      (inv.pix_payload
+        ? ""
+        : "\n⚠️ Saiu sem PIX: grave a chave com `npx wrangler secret put COMPANY_PIX_CHAVE` e o código vai sozinho ao cliente " +
+          "na rotina do dia seguinte."),
+    { client, urgent: !inv.pix_payload },
   );
   return inv;
 }
@@ -263,6 +267,7 @@ export function sendInvoice(sv: Services, s: Session, client: Client, inv: Invoi
         `cada mês até o ${sv.settings.monthly_due_business_day}º dia útil do mês seguinte.`,
     );
   }
+  if (!inv.pix_payload) lines.push("", "O código PIX para o pagamento chega em seguida, por aqui.");
   const path: string | undefined = (inv.details || {}).pdf_path;
   for (const c of clientContacts(s, client)) {
     if (path) queueDocument(s, c.wa_id, path, `Fatura-${inv.code}.pdf`, "application/pdf", `Fatura ${inv.code}`);
@@ -362,13 +367,55 @@ export function invoicesText(s: Session, client: Client): string {
 }
 
 export function resendPix(sv: Services, s: Session, client: Client, waId: string): boolean {
-  const pending = openInvoices(s, client).filter((i) => (i.status === "enviada" || i.status === "vencida") && i.pix_payload);
+  const pending = openInvoices(s, client).filter((i) => i.status === "enviada" || i.status === "vencida");
   if (!pending.length) return false;
   for (const inv of pending) {
-    say(s, waId, `Fatura ${inv.code} · ${brl(inv.amount)} · vence ${fmtDate(inv.due_date)}\nPIX copia e cola 👇`);
-    say(s, waId, inv.pix_payload!);
+    if (inv.pix_payload) {
+      say(s, waId, `Fatura ${inv.code} · ${brl(inv.amount)} · vence ${fmtDate(inv.due_date)}\nPIX copia e cola 👇`);
+      say(s, waId, inv.pix_payload);
+      continue;
+    }
+    say(
+      s, waId,
+      `Fatura ${inv.code} · ${brl(inv.amount)} · vence ${fmtDate(inv.due_date)}\nO código PIX desta fatura ainda não está ` +
+        "disponível. A equipe já foi avisada e te manda os dados de pagamento por aqui. 🙏",
+    );
+    notifyAdmin(
+      sv, s, "pix_ausente",
+      `${client.display_name} pediu o PIX da fatura ${inv.code}, que saiu sem código: a COMPANY_PIX_CHAVE não está configurada. ` +
+        `Grave a chave (o código vai sozinho na rotina do dia) ou mande os dados de pagamento com /msg ${client.cnpj} <texto>.`,
+      { client, urgent: true },
+    );
   }
   return true;
+}
+
+/**
+ * Rotina diária: faturas em aberto que saíram sem PIX (chave ainda não configurada) ganham o código assim que a
+ * COMPANY_PIX_CHAVE existir, e o cliente recebe o copia e cola. Devolve quantas.
+ */
+export function backfillPix(sv: Services, s: Session): number {
+  const co = sv.settings.company;
+  if (!co.pix_chave) return 0;
+  let n = 0;
+  for (const inv of s.all(Invoice, "status IN ('enviada', 'vencida') AND pix_payload IS NULL ORDER BY id")) {
+    try {
+      inv.pix_payload = brCode(co.pix_chave, co.razao_social, co.pix_cidade, inv.amount, inv.code.replace(/-/g, ""));
+    } catch (exc) {
+      console.error("PIX não gerado:", exc);
+      continue;
+    }
+    const client = s.get(Client, inv.client_id);
+    if (client !== null) {
+      for (const c of clientContacts(s, client)) {
+        say(s, c.wa_id, `Fatura ${inv.code} · ${brl(inv.amount)} · vence ${fmtDate(inv.due_date)}\nPIX copia e cola 👇`);
+        say(s, c.wa_id, inv.pix_payload);
+      }
+    }
+    audit(s, "sistema", "pix_gerado", inv.client_id, "invoice", inv.id, { codigo: inv.code });
+    n += 1;
+  }
+  return n;
 }
 
 export function contest(sv: Services, s: Session, client: Client, reason: string): string {

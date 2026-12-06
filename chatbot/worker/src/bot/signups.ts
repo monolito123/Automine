@@ -12,8 +12,9 @@
  * A auditoria continua mostrando o que aconteceu e quando, mas sem o telefone: as ações da pessoa passam a constar como
  * "titular". O registro da eliminação guarda só o CNPJ (cadastro público da empresa).
  *
- * Fora da regra: cadastro com contrato assinado à espera da conferência da equipe e empresa que já foi cliente. Números
- * que só mandaram mensagem, sem confirmar a empresa, saem no mesmo prazo e sem aviso: não há cadastro a perder.
+ * Fora da regra: cadastro com contrato assinado à espera da conferência da equipe, empresa que já foi cliente e cadastro
+ * cujo contrato espera os dados da Automine (a demora é da equipe; *APAGAR* continua valendo na hora). Números que só
+ * mandaram mensagem, sem confirmar a empresa, saem no mesmo prazo e sem aviso: não há cadastro a perder.
  */
 import type { Session } from "../db/orm";
 import { Client, ClientStatus, Contact, Contract, Document, audit, runOnce } from "../models";
@@ -21,6 +22,7 @@ import { addDays, daysBetween, fmtDate, localDate, type DateStr } from "../timeu
 import { fmtCnpj, normalize } from "../util";
 import { clientContacts, notifyAdmin, say, stripChars } from "./common";
 import type { Inbound, Services } from "./context";
+import { ISSUE_HOLD } from "./contractFlow";
 import * as onboarding from "./onboarding";
 import * as privacy from "./privacy";
 import { holdOf, placeholders } from "./retention";
@@ -54,6 +56,16 @@ export function erasable(s: Session, client: Client): boolean {
   return keptBecause(s, client) === null;
 }
 
+/** Contrato pronto para sair, à espera dos dados da Automine: o prazo de eliminação não corre contra a pessoa. */
+export function awaitingIssue(s: Session, client: Client): boolean {
+  return clientContacts(s, client).some((c) => c.state === ISSUE_HOLD);
+}
+
+/** Por que o cadastro não sai sozinho pelo prazo (inclui a espera pelos dados da Automine); null se pode sair. */
+export function heldBecause(s: Session, client: Client): string | null {
+  return keptBecause(s, client) ?? (awaitingIssue(s, client) ? "contrato à espera dos dados da Automine" : null);
+}
+
 /** Data da última mensagem de qualquer número do cadastro (ou da criação, se não houver número). */
 export function lastActivity(s: Session, client: Client): DateStr {
   const seen = clientContacts(s, client).map((c) => c.last_inbound_at || c.created_at);
@@ -62,7 +74,7 @@ export function lastActivity(s: Session, client: Client): DateStr {
 
 /** Quando os dados do cadastro saem; null se ficam (fora da regra ou com guarda). */
 export function deletionDate(sv: Services, s: Session, client: Client): DateStr | null {
-  if (!erasable(s, client)) return null;
+  if (heldBecause(s, client) !== null) return null;
   const due = addDays(lastActivity(s, client), sv.settings.signup_keep_days);
   const notice: string | undefined = (client.profile || {})[NOTICE_KEY];
   return notice ? (notice > due ? notice : due) : due;
@@ -73,7 +85,7 @@ export function cleanup(sv: Services, s: Session): number {
   const today = sv.today();
   let removed = 0;
   for (const client of s.all(Client, `status IN ${placeholders(STATUSES.length)} ORDER BY id`, ...STATUSES)) {
-    if (!erasable(s, client)) continue;
+    if (heldBecause(s, client) !== null) continue;
     const due = addDays(lastActivity(s, client), sv.settings.signup_keep_days);
     let notice: string | null = (client.profile || {})[NOTICE_KEY] || null;
     if (notice && notice < due) {

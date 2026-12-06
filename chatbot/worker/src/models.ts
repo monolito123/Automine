@@ -302,6 +302,23 @@ defineModel(Invoice, {
   defaults: { savings_period: () => 0, amount: () => 0, status: () => "emitida", details: obj, created_at: now },
 });
 
+/** Relatório mensal de economia enviado ao cliente: retrato dos custos do mês e comparação com o anterior. */
+export class Report extends Entity {
+  declare id: number;
+  declare code: string;
+  declare client_id: number;
+  declare period: string;
+  declare data: Record<string, Json>;
+  declare pdf_path: string | null;
+  declare sent_at: Ts | null;
+  declare created_at: Ts;
+}
+defineModel(Report, {
+  table: "reports",
+  cols: { id: "int", code: "text", client_id: "int", period: "text", data: "json", pdf_path: "text", sent_at: "ts", created_at: "ts" },
+  defaults: { data: obj, created_at: now },
+});
+
 export class Obligation extends Entity {
   declare id: number;
   declare client_id: number;
@@ -508,7 +525,7 @@ defineModel(JobRun, { table: "job_runs", cols: { id: "int", job: "text", run_key
 // --------------------------------------------------------------------------- esquema
 
 const MODELS: ModelClass<Entity>[] = [
-  Client, Contact, Contract, Document, Opportunity, Realization, Invoice, Obligation, MessageLog, OutboxMessage, AuditLog,
+  Client, Contact, Contract, Document, Opportunity, Realization, Invoice, Report, Obligation, MessageLog, OutboxMessage, AuditLog,
   LLMUsage, Reference, Offer, PricePoint, Notification, Counter, JobRun,
 ] as unknown as ModelClass<Entity>[];
 
@@ -539,6 +556,8 @@ const INDEXES = [
   "CREATE UNIQUE INDEX IF NOT EXISTS ux_invoices_code ON invoices(code)",
   "CREATE UNIQUE INDEX IF NOT EXISTS ux_invoices_period ON invoices(client_id, period)",
   "CREATE INDEX IF NOT EXISTS ix_invoices_status ON invoices(status)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS ux_reports_code ON reports(code)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS ux_reports_period ON reports(client_id, period)",
   "CREATE UNIQUE INDEX IF NOT EXISTS ux_obligations ON obligations(client_id, competence, requirement)",
   "CREATE INDEX IF NOT EXISTS ix_obligations_status ON obligations(status)",
   "CREATE UNIQUE INDEX IF NOT EXISTS ux_message_log_wa ON message_log(wa_message_id)",

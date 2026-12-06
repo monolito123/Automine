@@ -2,8 +2,10 @@
  * Atendimento do cliente ativo (e do suspenso): documentos, economias, pendências, faturas e dúvidas. Depois do
  * encerramento, enquanto houver comissão a cobrar (cláusula 11.3), o cliente segue atendido nas faturas e na medição.
  *
- * Tudo por palavras-chave e menus numerados — sem gastar IA. A análise roda alguns segundos depois do último arquivo
- * recebido (ANALYSIS_DEBOUNCE_SECONDS), para não mandar uma mensagem por arquivo quando o cliente envia vários juntos.
+ * Comandos e menus numerados primeiro, sem gastar IA. Só a mensagem livre (o que não é comando nem opção do menu) vai
+ * para a IA (assistant.ts), que responde com os dados do próprio cliente ou leva ao item certo do menu; sem IA, volta o
+ * menu. A análise roda alguns segundos depois do último arquivo recebido (ANALYSIS_DEBOUNCE_SECONDS), para não mandar
+ * uma mensagem por arquivo quando o cliente envia vários juntos.
  */
 import { runAnalysis } from "../analysis/engine";
 import type { Session } from "../db/orm";
@@ -11,14 +13,16 @@ import type { Ingested } from "../documents/pipeline";
 import { KINDS } from "../documents/kinds";
 import { Client, ClientStatus, Contact, Contract, Opportunity, OpportunityStatus, Realization, audit } from "../models";
 import { competenceLabel, isoTs, parseIsoTs } from "../timeutil";
-import { brl, normalize } from "../util";
+import { brl, clip, normalize, redactCpf } from "../util";
 import * as billing from "./billing";
 import {
   ALTERNATIVES_NOTE, afterFirstSpace, bestPaths, clientContacts, dropAlternatives, findOpportunity, firstWord, hasAlternatives, netOf,
   notifyAdmin, oppBlock, oppDetail, oppStatusLabel, oppValueText, planText, say, stripChars, tellClient, totals,
 } from "./common";
+import * as assistant from "./assistant";
 import * as compliance from "./compliance";
 import type { Inbound, Services } from "./context";
+import * as reports from "./reports";
 import * as texts from "./texts";
 import { queueDocument } from "./transport";
 
@@ -78,10 +82,16 @@ export async function handle(sv: Services, s: Session, ev: Inbound, contact: Con
   }
 
   const option = menuOption(n);
+  // frase (mais de 3 palavras): a IA entende melhor que as palavras-chave ("quero cancelar o contrato" não é pedir a
+  // cópia do contrato); sem IA, ou sem resposta segura, valem as palavras-chave
+  const sentence = n.split(" ").filter(Boolean).length > 3;
+  if (sentence && (await smartReply(sv, s, contact, client, text, locked))) return;
   if (option === null) {
     if (GREETINGS.has(n) || !n) say(s, contact.wa_id, (locked ? lockedHeader() + "\n\n" : "") + texts.MENU);
     else if (n.startsWith("obrigad") || THANKS.includes(n)) say(s, contact.wa_id, "Por nada! Qualquer coisa, é só chamar. 🙂");
-    else say(s, contact.wa_id, "Não entendi 🤔 " + (locked ? lockedHeader() + "\n\n" : "") + texts.MENU);
+    else if (sentence || !(await smartReply(sv, s, contact, client, text, locked))) {
+      say(s, contact.wa_id, "Não entendi 🤔 " + (locked ? lockedHeader() + "\n\n" : "") + texts.MENU);
+    }
     return;
   }
   if (locked && !LOCKED_ALLOWED.has(option)) {
@@ -140,6 +150,7 @@ export async function receiveTerminatedFiles(sv: Services, s: Session, ev: Inbou
 }
 
 const MENU_KEYWORDS: [string, string[]][] = [
+  ["8", ["relatorio", "relatório"]], // antes do 2: "relatório de economia" também tem "economia"
   ["1", ["enviar documento", "mandar documento", "enviar arquivo", "documentos"]],
   ["2", ["economia", "minhas economias", "oportunidade", "resultado"]],
   ["3", ["pendencia", "pendência", "falta", "atrasad", "obrigac"]],
@@ -150,7 +161,7 @@ const MENU_KEYWORDS: [string, string[]][] = [
 ];
 
 function menuOption(n: string): string | null {
-  if (["1", "2", "3", "4", "5", "6", "7"].includes(n)) return n;
+  if (["1", "2", "3", "4", "5", "6", "7", "8"].includes(n)) return n;
   for (const [option, words] of MENU_KEYWORDS) if (words.some((w) => n.includes(w))) return option;
   return null;
 }
@@ -241,7 +252,49 @@ const faq: Action = (_sv, s, contact) => {
   say(s, contact.wa_id, texts.FAQ_MENU);
 };
 
-const MENU_ACTIONS: Record<string, Action> = { 1: sendDocs, 2: economies, 3: pending, 4: invoices, 5: contractCopy, 6: specialist, 7: faq };
+const report: Action = (sv, s, contact, client) => reports.latestForClient(sv, s, client, contact.wa_id);
+
+const MENU_ACTIONS: Record<string, Action> = {
+  1: sendDocs, 2: economies, 3: pending, 4: invoices, 5: contractCopy, 6: specialist, 7: faq, 8: report,
+};
+
+/** Mensagem livre: a IA responde ou leva ao item certo do menu. false = sem IA ou sem resposta segura. */
+async function smartReply(sv: Services, s: Session, contact: Contact, client: Client, text: string, locked: boolean): Promise<boolean> {
+  const reply = await assistant.understand(sv, s, contact, client, text);
+  if (reply === null) return false;
+  if (reply.acao === "responder") {
+    say(s, contact.wa_id, `${reply.resposta}\n\n${assistant.FOOTER}`);
+    return true;
+  }
+  const lead = reply.resposta.length <= 200 ? reply.resposta : "";
+  if (reply.acao === "pix") {
+    if (lead) say(s, contact.wa_id, lead);
+    if (!billing.resendPix(sv, s, client, contact.wa_id)) say(s, contact.wa_id, "Não há fatura em aberto no momento. ✅");
+    return true;
+  }
+  if (reply.acao === "especialista") {
+    // a equipe recebe a pergunta junto (CPF mascarado: o aviso fica guardado)
+    notifyAdmin(
+      sv, s, "pedido_especialista",
+      `${contact.name || contact.profile_name || contact.wa_id} (${contact.wa_id}) pediu um especialista: “${redactCpf(clip(text, 300))}”`,
+      { client, urgent: true },
+    );
+    say(s, contact.wa_id, (lead ? `${lead}\n\n` : "") + texts.ASK_SPECIALIST);
+    return true;
+  }
+  const option = assistant.MENU_OPTION[reply.acao];
+  if (option === undefined) {
+    say(s, contact.wa_id, (lead ? `${lead}\n\n` : "") + (locked ? lockedHeader() + "\n\n" : "") + texts.MENU);
+    return true;
+  }
+  if (locked && !LOCKED_ALLOWED.has(option)) {
+    lockedReply(sv, s, contact, client);
+    return true;
+  }
+  if (lead) say(s, contact.wa_id, lead);
+  MENU_ACTIONS[option]!(sv, s, contact, client);
+  return true;
+}
 
 function lockedHeader(): string {
   return "⛔ *Atendimento suspenso* por documentos em atraso. Envie-os por aqui para liberar na hora.";

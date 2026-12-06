@@ -98,6 +98,9 @@ async function main(): Promise<void> {
     APP_ENV: "simulacao",
     GATEWAY_TOKEN: "simulador",
     ADMIN_NUMBERS: ADMIN,
+    // dados fictícios: sem eles o contrato fica esperando, como no Worker real
+    COMPANY_CNPJ: "98765432000198",
+    COMPANY_ENDERECO: "Endereço de simulação — São Paulo/SP",
     COMPANY_REPRESENTANTE_NOME: "Equipe Automine (simulação)",
     ANALYSIS_DEBOUNCE_SECONDS: String(Number(values.espera) || 5),
   };

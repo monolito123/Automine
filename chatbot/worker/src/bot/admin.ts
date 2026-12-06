@@ -11,15 +11,18 @@ import {
 } from "../analysis/offers";
 import { BUCKETS, compareRates, effectiveRates } from "../analysis/payments";
 import { addBusinessDays, nextMonth } from "../calendar";
+import { missingContractData } from "../config";
 import { create, type Session } from "../db/orm";
 import { KINDS, REQUIREMENTS } from "../documents/kinds";
 import {
   Client, ClientStatus, Contact, Contract, Document, Invoice, Obligation, Offer, OPEN_OPPORTUNITY_STATUSES, Opportunity,
   OpportunityStatus, OutboxMessage, Realization, Reference, audit, type Json,
 } from "../models";
+import * as market from "../market";
 import * as offerCatalog from "../offerCatalog";
 import * as priceIndex from "../priceIndex";
 import { KeyError, Refs, setReference } from "../references";
+import { webSearch } from "../search";
 import { storageUsage } from "../storage";
 import {
   DAY, HOUR, competenceLabel, competenceOf, dateOf, fmtDate, fmtDatetime, isoTs, localToUtc, pad2, parseIsoTs,
@@ -37,6 +40,7 @@ import type { Inbound, Services } from "./context";
 import * as contractFlow from "./contractFlow";
 import { sendDigest } from "./jobs";
 import * as privacy from "./privacy";
+import * as reports from "./reports";
 import * as retention from "./retention";
 import * as signups from "./signups";
 import * as texts from "./texts";
@@ -83,6 +87,11 @@ _<cliente> = CNPJ, #id ou telefone · OP-n = código da economia_
 *Faturas*
 /fatura <cliente> [AAAA-MM] · /fatura FAT-AAAA-n
 /pago FAT-AAAA-n · /cancelar FAT-AAAA-n <motivo>
+
+*Relatórios e mercado*
+/relatorio <cliente> [AAAA-MM] [enviar] — relatório de economia (sem "enviar", só a prévia para a equipe)
+/mercado [atualizar] — taxas de juros para empresas no Banco Central (as do relatório)
+/pesquisar <termos> — busca na web para conferir preços de concorrentes (opcional, BRAVE_SEARCH_KEY)
 
 *Sistema*
 /ref [categoria.chave valor [fonte]] · /custos · /resumo`;
@@ -352,6 +361,15 @@ export function teamTodo(sv: Services, s: Session): string[] {
   if (stale) todo.push(`• ${stale} oferta(s) de maquininha com tabela vencida, fora das comparações (/ofertas)`);
   const disk = storageUsage(sv.db.sql, sv.settings.storage_limit_mb).warning;
   if (disk) todo.push(`• ⚠️ ${disk}`);
+  const missing = missingContractData(sv.settings.company);
+  if (missing.length) {
+    const held = contractFlow.heldContacts(s).length;
+    todo.push(
+      `• ⚠️ Faltam dados da Automine para o contrato (${missing.join(", ")})` +
+        (held ? `: ${held} contrato(s) esperando` : "") + " — npx wrangler secret put <NOME>",
+    );
+  }
+  if (!sv.settings.company.pix_chave) todo.push("• ⚠️ COMPANY_PIX_CHAVE não configurada: as faturas saem sem o PIX copia e cola");
   const lgpd = privacy.openRequests(s);
   if (lgpd.length) {
     const today = sv.today();
@@ -824,7 +842,7 @@ function cmdGuard(ctx: Ctx, rest: string): string {
         (arg ? "" : `\nPara manter: /guardar ${c.cnpj} <motivo>`)
       );
     }
-    return head + `\n\nCadastro sem resposta desde ${since}. Os dados ficam: ${signups.keptBecause(s, c)}.`;
+    return head + `\n\nCadastro sem resposta desde ${since}. Os dados ficam: ${signups.heldBecause(s, c)}.`;
   }
   if (c.status !== ClientStatus.TERMINATED || c.terminated_at === null) {
     return head + "\n\nContrato em vigor: os documentos ficam enquanto ele durar (cláusula 9.5).";
@@ -1537,6 +1555,62 @@ function cmdCosts(ctx: Ctx): string {
   ].join("\n");
 }
 
+/** /relatorio <cliente> [AAAA-MM] [enviar]: gera (ou refaz, com o mesmo código) o relatório de economia. */
+async function cmdReport(ctx: Ctx, rest: string): Promise<string> {
+  const { s, sv } = ctx;
+  const [client, tail] = clientAndRest(ctx, rest);
+  const parts = words(tail).map(normalize);
+  const comp = parts.map((p) => compOf(p)).find((c) => c !== null) || previousCompetence(sv.today());
+  const send = parts.includes("enviar");
+  if (send && clientContacts(s, client).length === 0) throw new AdminError("O cliente não tem telefone cadastrado para receber o relatório.");
+  const report = await reports.issueReport(sv, s, client, comp, { send, actor: ctx.actor, preview: [ctx.wa] });
+  const snap = report.data as unknown as reports.Snapshot;
+  const cmp = snap.comparison;
+  return (
+    `${report.code} · ${client.display_name} · ${competenceLabel(comp)} · economia realizada ${brl(snap.realized_total)}` +
+    (cmp ? ` · comparado com ${competenceLabel(cmp.from)}: Automine ${brl(cmp.automine)}, demais ${brl(cmp.others)}` : "") +
+    (send ? " · enviado ao cliente ✅" : `\nPrévia só para a equipe. Para mandar ao cliente: /relatorio ${client.cnpj} ${comp} enviar`)
+  );
+}
+
+/** /mercado [atualizar]: taxas de juros da semana no Banco Central. */
+async function cmdMarket(ctx: Ctx, rest: string): Promise<string> {
+  const { sv } = ctx;
+  if (normalize(rest) === "atualizar") {
+    if (!sv.settings.market_data) return "Dados de mercado desligados (MARKET_DATA=0).";
+    const out = await market.refreshMarket(sv, () => undefined); // o erro já volta nesta resposta
+    if (out.erro) return `⚠️ Não consegui atualizar: ${String(out.erro)}\n\n${market.marketSummary(sv)}`;
+  }
+  return market.marketSummary(sv);
+}
+
+/** /pesquisar <termos>: busca na web para a equipe conferir preços de concorrentes (API do Brave, opcional). */
+async function cmdSearch(ctx: Ctx, rest: string): Promise<string> {
+  const query = rest.trim();
+  if (!query) throw new AdminError("Use /pesquisar <termos>, por exemplo /pesquisar taxas maquininha débito crédito MEI.");
+  const key = ctx.sv.settings.search_api_key;
+  if (!key) {
+    return (
+      "Busca na web desligada. A API de busca do Google fechou para novos clientes e encerra em 1º/1/2027; o robô usa " +
+      "a do Brave, opcional. Para ligar, crie a chave em api-dashboard.search.brave.com e grave com `npx wrangler " +
+      "secret put BRAVE_SEARCH_KEY`. Sem ela, o relatório já compara com o Banco Central e as tabelas públicas das " +
+      "maquininhas (/mercado, /ofertas)."
+    );
+  }
+  let results;
+  try {
+    results = await webSearch(ctx.sv.fetcher, key, query);
+  } catch (exc) {
+    return `⚠️ A busca falhou: ${exc instanceof Error ? exc.message : String(exc)}`;
+  }
+  if (!results.length) return `Nada encontrado para “${clip(query, 80)}”.`;
+  return [
+    `🔎 *${clip(query, 80)}*`,
+    ...results.map((r, i) => `\n*${i + 1}.* ${r.title}\n${r.snippet}\n${r.url}`),
+    "\nConfira o preço na fonte antes de usar: tabela de maquininha entra com /oferta nova; valor de referência, com /ref.",
+  ].join("\n");
+}
+
 function cmdDigest(ctx: Ctx): string | null {
   const n = sendDigest(ctx.sv, ctx.s, [ctx.wa]);
   return n ? null : "Nenhum aviso pendente. ✅";
@@ -1555,4 +1629,5 @@ export const COMMANDS = new Map<string, Command>([
   ["aprovar", cmdApprove], ["implementado", cmdImplemented], ["implementada", cmdImplemented],
   ["realizado", cmdRealized], ["realizada", cmdRealized], ["fatura", cmdInvoice], ["pago", cmdPaid], ["paga", cmdPaid],
   ["cancelar", cmdCancel], ["ref", cmdRef], ["custos", cmdCosts], ["resumo", cmdDigest],
+  ["relatorio", cmdReport], ["relatorios", cmdReport], ["mercado", cmdMarket], ["pesquisar", cmdSearch], ["busca", cmdSearch],
 ]);

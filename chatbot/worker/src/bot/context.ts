@@ -72,6 +72,8 @@ export interface ServicesInit {
   pdfToText?: PdfConverter | null;
   /** raízes de confiança das assinaturas (gov.br/ICP-Brasil); os testes trocam pela cadeia de teste */
   trust?: TrustStore;
+  /** fetch para os dados públicos (Banco Central, busca); os testes trocam por um falso, sem rede */
+  fetcher?: typeof fetch;
 }
 
 export class Services {
@@ -85,6 +87,7 @@ export class Services {
   onOutbox: () => void;
   readonly pdfToText: PdfConverter | null;
   readonly trust: TrustStore;
+  readonly fetcher: typeof fetch;
 
   constructor(init: ServicesInit) {
     this.settings = init.settings;
@@ -97,6 +100,8 @@ export class Services {
     this.onOutbox = init.onOutbox ?? (() => undefined);
     this.pdfToText = init.pdfToText ?? null;
     this.trust = init.trust ?? DEFAULT_TRUST;
+    // função própria: o fetch global chamado como método de outro objeto falha no Worker ("Illegal invocation")
+    this.fetcher = init.fetcher ?? ((input, reqInit) => fetch(input, reqInit));
   }
 
   /** Quem recebe os avisos: ADMIN_NUMBERS ou, sem eles, a conversa "comigo" do próprio número do robô. */

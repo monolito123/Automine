@@ -1,6 +1,14 @@
-/** Emissão do contrato, recebimento do PDF assinado no gov.br, validação e liberação do acesso. */
-import { DEFAULT_TRUST } from "../crypto/trust";
+/**
+ * Emissão do contrato, recebimento do PDF assinado no gov.br, validação e liberação do acesso.
+ *
+ * O contrato só sai com a qualificação completa da Automine (CNPJ, sede e representante, `missingContractData`).
+ * Faltando algum dado, o cadastro fica em `aguardando_emissao`: o cliente sabe que o contrato chega em seguida, a equipe
+ * recebe o aviso com o que configurar e, assim que os dados existirem, a rotina do alarme (`releaseHeld`, a cada 5 minutos) emite e envia
+ * cada contrato que esperava.
+ */
 import { businessDaysBetween } from "../calendar";
+import { missingContractData } from "../config";
+import { DEFAULT_TRUST } from "../crypto/trust";
 import { VERSION } from "../contracts/clauses";
 import { renderContractPdf } from "../contracts/render";
 import { presignContract } from "../contracts/signing";
@@ -19,6 +27,92 @@ import { queueDocument } from "./transport";
 
 export function currentContract(s: Session, client: Client): Contract | null {
   return s.first(Contract, "client_id = ? AND status IN ('enviado', 'assinado', 'validado') ORDER BY id DESC", client.id);
+}
+
+/** Estado do contato cujo contrato espera os dados da Automine. */
+export const ISSUE_HOLD = "aguardando_emissao";
+
+export const HOLD_TEXT =
+  "✅ *Dados conferidos!* Seu contrato está sendo preparado e chega por aqui assim que estiver pronto, normalmente no " +
+  "mesmo dia útil. Não precisa fazer nada agora: eu te aviso. 🙂\n\nPrecisa corrigir algum dado? Responda *2*.";
+
+/** Contatos com o contrato à espera dos dados da Automine, do mais antigo para o mais novo. */
+export function heldContacts(s: Session): Contact[] {
+  return s.all(Contact, "state = ? ORDER BY id", ISSUE_HOLD);
+}
+
+/**
+ * O cliente confirmou os dados: emite o contrato ou, se faltar dado da Automine, segura o pedido e avisa a equipe.
+ * Devolve o contrato emitido (null quando ficou esperando).
+ */
+export async function requestContract(sv: Services, s: Session, client: Client, contact: Contact): Promise<Contract | null> {
+  const missing = missingContractData(sv.settings.company);
+  if (!missing.length) return issueContract(sv, s, client, contact);
+  contact.state = ISSUE_HOLD;
+  contact.state_data = { ...(contact.state_data || {}), emissao_pedida: isoTs(sv.now()) };
+  audit(s, contact.wa_id, "contrato_aguardando_dados", client.id, "client", client.id, { faltam: missing });
+  say(s, contact.wa_id, HOLD_TEXT);
+  notifyAdmin(
+    sv, s, "contrato_aguardando",
+    `⚠️ ${client.razao_social} (${fmtCnpj(client.cnpj)}) confirmou os dados, mas o contrato não pode sair: faltam os dados ` +
+      `da Automine (${missing.join(", ")}). Grave cada um com \`npx wrangler secret put <NOME>\` (docs/IMPLANTACAO.md). ` +
+      "Assim que estiverem configurados, o robô emite e envia sozinho este e os demais contratos que estiverem esperando.",
+    { client, urgent: true },
+  );
+  return null;
+}
+
+/** Mensagem do cliente enquanto o contrato espera: corrigir dado, pedir o contrato de novo ou esperar. */
+export async function handleHeld(sv: Services, s: Session, contact: Contact, client: Client, text: string): Promise<void> {
+  const n = normalize(text);
+  if (n === "2" || n.startsWith("corrig") || n.startsWith("alterar")) {
+    contact.state = "corrigir_dados";
+    say(s, contact.wa_id, onboarding.CORRECTION_MENU);
+    return;
+  }
+  if (!missingContractData(sv.settings.company).length) {
+    await issueContract(sv, s, client, contact); // os dados chegaram e a rotina ainda não passou: emite na hora
+    return;
+  }
+  say(s, contact.wa_id, HOLD_TEXT);
+}
+
+/**
+ * Rotina do alarme: com os dados da Automine configurados, emite o contrato de um contato que esperava.
+ * Devolve true se emitiu.
+ */
+export async function releaseHeld(sv: Services, s: Session, contactId: number): Promise<boolean> {
+  if (missingContractData(sv.settings.company).length) return false;
+  const contact = s.get(Contact, contactId);
+  if (contact === null || contact.state !== ISSUE_HOLD || !contact.client_id) return false;
+  const client = s.get(Client, contact.client_id);
+  if (client === null) {
+    contact.state = "novo";
+    return false;
+  }
+  if (client.status !== ClientStatus.ONBOARDING) {
+    // a equipe resolveu por outro caminho: o fluxo segue pela situação da empresa
+    contact.state = client.status === ClientStatus.AWAITING_SIGNATURE ? "aguardando_assinatura" : "ativo";
+    return false;
+  }
+  const contract = await issueContract(sv, s, client, contact);
+  audit(s, "sistema", "contrato_liberado", client.id, "contract", contract.id, { esperou_desde: (contact.state_data || {}).emissao_pedida ?? null });
+  return true;
+}
+
+/** A emissão derrubou o robô repetidas vezes: devolve o cadastro para a confirmação e avisa a equipe. */
+export function abandonHeld(sv: Services, s: Session, contactId: number): void {
+  const contact = s.get(Contact, contactId);
+  if (contact === null || contact.state !== ISSUE_HOLD) return;
+  contact.state = "confirmar_dados";
+  const client = contact.client_id ? s.get(Client, contact.client_id) : null;
+  say(s, contact.wa_id, "Tive um problema para gerar o seu contrato. A equipe já foi avisada e te chama por aqui. 🙏");
+  notifyAdmin(
+    sv, s, "erro_contrato",
+    "A emissão do contrato foi interrompida várias vezes (tempo de processamento esgotado?). Veja os logs do Worker; " +
+      "o cliente pode responder *1* para tentar de novo.",
+    { client, urgent: true },
+  );
 }
 
 /** Gera o PDF do contrato (pré-assinado pela Automine, se houver certificado) e manda para o representante. */

@@ -57,7 +57,7 @@ export const GOVBR_LEVEL =
 export const MENU =
   "*Menu* — responda com o número:\n" +
   "*1* Enviar documentos\n*2* Minhas economias\n*3* Pendências do mês\n*4* Faturas\n*5* Contrato\n" +
-  "*6* Falar com um especialista\n*7* Dúvidas\n\n🔒 Seus dados (LGPD): responda *MEUS DADOS*";
+  "*6* Falar com um especialista\n*7* Dúvidas\n*8* Relatório de economia\n\n🔒 Seus dados (LGPD): responda *MEUS DADOS*";
 
 export const SEND_DOCS =
   "Pode enviar aqui mesmo: PDF, foto, planilha (Excel/CSV), XML de nota fiscal ou extrato OFX — um de cada vez " +

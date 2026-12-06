@@ -1,11 +1,14 @@
 /**
- * Rotinas agendadas. O alarme do Durable Object chama `tick` a cada minuto (e na hora certa de cada análise pendente).
+ * Rotinas agendadas. O alarme do Durable Object chama `tick` a cada 5 minutos, ou antes, quando há envio a repetir ou análise pendente.
  *
  * - análises pendentes (alguns segundos depois do último documento recebido);
+ * - contratos que esperavam os dados da Automine (saem assim que COMPANY_CNPJ, COMPANY_ENDERECO e
+ *   COMPANY_REPRESENTANTE_NOME estiverem configurados);
  * - rotina diária, em dias úteis a partir de DAILY_JOBS_HOUR: obrigações mensais (lembrete, notificação, suspensão),
  *   lembretes de contrato, cadastros parados (dados apagados depois de SIGNUP_KEEP_DAYS), aprovação tácita
  *   (cláusula 6.2), faturamento, cobrança, validade das tabelas de maquininha, eliminação dos documentos de clientes
- *   encerrados (cláusula 9.5) e prazos dos pedidos LGPD;
+ *   encerrados (cláusula 9.5), prazos dos pedidos LGPD e as taxas de juros da semana (Banco Central);
+ * - relatórios mensais de economia, um por tarefa, depois das rotinas do dia (a fatura registra a economia realizada);
  * - resumo dos avisos para o administrador nas horas de ADMIN_DIGEST_HOURS.
  *
  * Cada rotina registra a execução em `job_runs`: um alarme repetido ou um Worker reiniciado não repete nada no mesmo
@@ -16,7 +19,9 @@
  * tentativa é gravada no disco; uma tarefa que derrubou o robô (tempo de CPU esgotado) não é repetida sem fim.
  */
 import { isBusinessDay } from "../calendar";
+import { missingContractData } from "../config";
 import type { Session } from "../db/orm";
+import * as market from "../market";
 import { Client, ClientStatus, Notification, Offer, Opportunity, OpportunityStatus, audit, runOnce } from "../models";
 import * as offerCatalog from "../offerCatalog";
 import { addDays, dateOf, daysBetween, fmtDate, fmtDatetime, isoTs, pad2, type DateStr } from "../timeutil";
@@ -28,10 +33,13 @@ import * as compliance from "./compliance";
 import type { Services } from "./context";
 import * as contractFlow from "./contractFlow";
 import * as privacy from "./privacy";
+import * as reports from "./reports";
 import * as retention from "./retention";
 import * as signups from "./signups";
 
 export const DIGEST_MAX_ITEMS = 50;
+/** Dia em que os relatórios devidos já saíram (o alarme não procura de novo). */
+const REPORTS_DAY = "relatorios_dia";
 const OFFER_WARNING_DAYS = 7; // aviso antes de a tabela de uma oferta vencer
 
 /** Cláusula 6.2: economia validada até a alçada, sem recusa em 5 dias úteis da comunicação, conta como aprovada. */
@@ -87,6 +95,13 @@ export function offersCheck(sv: Services, s: Session): number {
   return warned;
 }
 
+/** Taxas de juros da semana no Banco Central. Sem rede não é erro: a semana anterior continua valendo. */
+export function marketJob(sv: Services, s: Session): Promise<Record<string, unknown>> {
+  return market.refreshMarket(sv, (text, key) => {
+    if (runOnce(s, "mercado_aviso", key)) notifyAdmin(sv, s, "mercado", text);
+  });
+}
+
 type DailyJob = (sv: Services, s: Session) => unknown;
 
 export const DAILY: readonly [string, DailyJob][] = [
@@ -95,10 +110,12 @@ export const DAILY: readonly [string, DailyJob][] = [
   ["cadastros", signups.cleanup],
   ["aprovacao_tacita", tacitApprovals],
   ["faturamento", billing.monthlyBilling],
+  ["pix", billing.backfillPix],
   ["cobranca", billing.invoiceFollowups],
   ["ofertas", offersCheck],
   ["guarda", retention.retention],
   ["lgpd", privacy.reminders],
+  ["mercado", marketJob],
 ];
 
 /**
@@ -218,11 +235,53 @@ export async function tick(sv: Services, budget: StepBudget = new StepBudget()):
     if (ran) analyses += 1;
   }
   if (analyses) stats.analises = analyses;
+  // contratos que esperavam os dados da Automine: saem assim que eles forem configurados
+  if (!budget.more && !missingContractData(sv.settings.company).length) {
+    const held = await sv.db.session((s) => contractFlow.heldContacts(s).map((c) => c.id));
+    let released = 0;
+    for (const id of held) {
+      if (!budget.take()) break;
+      const allowed = await budget.allowed(`contrato:${id}`);
+      const done = await sv.db.session(async (s) => {
+        if (allowed) return contractFlow.releaseHeld(sv, s, id);
+        contractFlow.abandonHeld(sv, s, id);
+        return false;
+      });
+      if (done) released += 1;
+    }
+    if (released) stats.contratos_liberados = released;
+  }
   const local = sv.localNow();
   const today = dateOf(local.year, local.month, local.day);
   if (!budget.more && local.hour >= sv.settings.daily_jobs_hour && isBusinessDay(today)) {
     const daily = await runDaily(sv, today, DAILY, budget);
     if (Object.keys(daily).length) stats.diaria = daily;
+  }
+  // relatórios do mês: um por tarefa, depois das rotinas do dia (a fatura registra a economia realizada)
+  if (!budget.more && local.hour >= sv.settings.daily_jobs_hour && isBusinessDay(today) && sv.state.get(REPORTS_DAY) !== today) {
+    const ready = await sv.db.session((s) =>
+      DAILY.every(([name]) => s.scalar("SELECT id FROM job_runs WHERE job = ? AND run_key = ?", name, today) !== null),
+    );
+    if (ready) {
+      const due = await sv.db.session((s) => reports.dueReports(sv, s));
+      let issued = 0;
+      for (const [id, comp] of due) {
+        if (!budget.take()) break;
+        const allowed = await budget.allowed(`relatorio:${id}:${comp}`);
+        const done = await sv.db.session(async (s) => {
+          const client = s.get(Client, id);
+          if (client === null) return false;
+          if (!allowed) {
+            reports.abandonReport(sv, s, client, comp);
+            return false;
+          }
+          return (await reports.monthlyReport(sv, s, client, comp)) !== null;
+        });
+        if (done) issued += 1;
+      }
+      if (issued) stats.relatorios = issued;
+      if (!budget.more) sv.state.set(REPORTS_DAY, today);
+    }
   }
   for (const hour of sv.settings.digest_hours) {
     if (budget.more || local.hour < hour) continue;

@@ -22,7 +22,7 @@ export type AiLike = AiBinding & Partial<Pick<Ai, "toMarkdown">>;
 
 export interface BuildOptions {
   ai?: AiLike | null;
-  /** fetch para o provedor de IA externo (testes trocam por um falso) */
+  /** fetch para o provedor de IA externo e os dados públicos (testes trocam por um falso) */
   fetcher?: typeof fetch;
   lookupCnpj?: CnpjLookup;
   /** PDF → texto; padrão: toMarkdown do Workers AI, quando há o binding */
@@ -47,6 +47,7 @@ export function buildServices(settings: Settings, sql: Sql, opts: BuildOptions =
   const pipeline = new DocumentPipeline(settings, storage, llm, pdfToText);
   return new Services({
     settings, db, storage, pipeline, llm, lookupCnpj: opts.lookupCnpj, pdfToText, onOutbox: opts.onOutbox, trust: opts.trust,
+    fetcher: opts.fetcher,
   });
 }
 

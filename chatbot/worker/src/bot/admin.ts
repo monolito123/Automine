@@ -6,7 +6,9 @@
  * Cliente pode ser indicado por CNPJ, `#id` ou telefone; oportunidade por código (`OP-12` ou `OP-000012`).
  */
 import { buildProfile } from "../analysis/engine";
-import { LABELS, OfferError, REQUIRED, bucketRates, compare, monthlyRent, monthsOf, settlementDays, settlementLabel, type Comparison } from "../analysis/offers";
+import {
+  LABELS, OfferError, REQUIRED, bucketRates, compare, monthlyRent, monthsOf, newClientsOnly, settlementDays, settlementLabel, type Comparison,
+} from "../analysis/offers";
 import { BUCKETS, compareRates, effectiveRates } from "../analysis/payments";
 import { addBusinessDays, nextMonth } from "../calendar";
 import { create, type Session } from "../db/orm";
@@ -1189,11 +1191,15 @@ function clientOffersText(ctx: Ctx, client: Client): string {
     );
     comps.slice(0, 6).forEach((c, i) => {
       const slower = c.offer.settlement_days > days ? " · ⚠️ paga mais devagar que hoje" : "";
+      const closed = newClientsOnly(c.offer, name) ? ` · ⚠️ só para clientes novos da ${c.offer.provider}` : "";
       const value = c.saving >= 0 ? `economia ${brl(c.saving)}/mês` : `custaria ${brl(-c.saving)}/mês a mais`;
-      lines.push(`${i + 1}. ${c.offer.label}: ${brl(c.offer_cost)}/mês → ${value}${slower}`);
+      lines.push(`${i + 1}. ${c.offer.label}: ${brl(c.offer_cost)}/mês → ${value}${slower}${closed}`);
     });
   }
-  lines.push("\nAo cliente só vão ofertas que pagam tão rápido quanto hoje. Ajuste: /ofertas <cliente> prazo 0|1|30|auto");
+  lines.push(
+    "\nAo cliente só vão ofertas que pagam tão rápido quanto hoje e que valem para ele (tabela só para clientes novos não vai " +
+      "a quem já usa a mesma marca). Ajuste: /ofertas <cliente> prazo 0|1|30|auto",
+  );
   return lines.join("\n");
 }
 
@@ -1279,6 +1285,7 @@ function cmdOffer(ctx: Ctx, rest: string): string {
   if (spec.upfront || spec.monthly_fee) {
     lines.push(`Custos: maquininha ${spec.upfront ? brl(spec.upfront) : "-"} · mensalidade ${brl(spec.monthly_fee)}`);
   }
+  if (spec.new_clients_only) lines.push(`Só para clientes novos da ${spec.provider}: não vai a quem já vende com ela.`);
   const names: [string, string][] = [
     ["debito", "débito"], ["credito_vista", "à vista"], ["credito_2a6", "2 a 6x"], ["credito_7a12", "7 a 12x"], ["pix", "PIX"],
   ];

@@ -1,11 +1,13 @@
 /** Vitrine de maquininhas: matemática das ofertas, sugestão de troca, escolha entre trocar e negociar, comandos da equipe. */
 import { beforeEach, describe, expect, it } from "vitest";
 import * as om from "../src/analysis/offers";
+import * as payments from "../src/analysis/payments";
 import { teamTodo } from "../src/bot/admin";
 import { bestPaths, hasAlternatives, totals } from "../src/bot/common";
 import { create } from "../src/db/orm";
 import { Client, Offer, Opportunity, OpportunityStatus } from "../src/models";
 import * as offerCatalog from "../src/offerCatalog";
+import { Refs } from "../src/references";
 import { fmtFixed, pyRound } from "../src/util";
 import { ADMIN, CLIENT_WA, Harness, textsTo } from "./support/harness";
 import { activate, CNPJ_DIGITS } from "./support/journey";
@@ -124,6 +126,39 @@ describe("matemática das ofertas", () => {
       expect(spec.url!.startsWith("https://")).toBe(true);
       expect(spec.source).toBeTruthy();
     }
+  });
+
+  it("tabela da Ton: faixa pelas vendas do mês, Elo e Amex à parte e só para clientes novos", () => {
+    const raw = offerCatalog.packagedOffers();
+    const spec = (id: string) => om.OfferSpec.fromDict(raw.find((o) => o.id === id)!);
+    const ton = spec("ton-1-dia");
+    expect([ton.provider, ton.settlement_days, ton.new_clients_only, ton.upfront, ton.monthly_fee]).toEqual(["Ton", 1, true, 42.36, 0]);
+    expect(ton.tiers.map((t) => t.ate)).toEqual([3000, 6000, 10000, 30000, null]);
+    expect(ton.tierLabel(8000)).toBe("de R$ 6 mil a R$ 10 mil/mês");
+    expect(ton.tierLabel(30000.01)).toBe("acima de R$ 30 mil/mês");
+    const r = ton.rates(8000, 0.1); // 90% Visa e Mastercard, 10% Elo e Amex
+    expect(r.debito).toBeCloseTo(1.32 * 0.9 + 2.61 * 0.1, 9);
+    expect(r.credito_vista).toBeCloseTo(3.25 * 0.9 + 4.54 * 0.1, 9);
+    expect(r.pix).toBe(0);
+    expect(spec("ton-na-hora").settlement).toContain("contratos em aberto com outras instituições financeiras");
+    const link = spec("ton-link-30-dias");
+    expect([link.channel, link.settlement_days, "pix" in link.rates(5000), "debito" in link.rates(5000)]).toEqual(["online", 30, false, false]);
+
+    expect(om.newClientsOnly(ton, "Ton")).toBe(true);
+    expect(om.newClientsOnly(link, "Ton (online)")).toBe(true);
+    expect(om.newClientsOnly(ton, "Stone")).toBe(false);
+    expect(om.newClientsOnly(offer({ provedor: "Ton" }), "Ton")).toBe(false); // sem a marcação, vale para todos
+
+    // R$ 8 mil/mês em cartão, recebendo em 1 dia (o parcelado já inclui antecipação), a R$ 380/mês de taxas
+    const acq = acquirer({
+      modalidades: { debito: { bruto: 4000.0, taxa: 120.0 }, credito_vista: { bruto: 3000.0, taxa: 150.0 }, credito_2a6: { bruto: 1000.0, taxa: 110.0 } },
+    });
+    const switchFrom = (name: string) =>
+      payments.analyze({ payments: { acquirers: { [name]: acq } }, offers: [ton] } as J, new Refs({})).find((f) => f.kind === "troca_maquininha");
+    const fromStone = switchFrom("Stone")!;
+    expect(fromStone.evidence.oferta).toBe("ton-1-dia");
+    expect(fromStone.calculation).toContain("Maquininha: R$ 42,36 uma vez, pagos com cerca de 10 dias de economia");
+    expect(switchFrom("Ton")).toBeUndefined(); // quem já vende com a Ton não consegue a tabela de clientes novos
   });
 
   it("caminhos alternativos contam uma vez por cliente", () => {
@@ -262,6 +297,22 @@ describe("jornada", () => {
 
     expect(await adminSays("/oferta nova infinitepay-1-dia 1 debito=1 vista=2 2a6=3 7a12=4 X, Y")).toContain("oferta do pacote");
     expect(await adminSays("/oferta nova outra-x 1 debito=1 X, Y")).toContain("Faltam as taxas de: Crédito à vista");
+  });
+
+  it("quem já vende com a Ton não recebe a tabela de clientes novos da Ton", async () => {
+    await activate(h);
+    await h.send(CLIENT_WA, "", { data: cardStatement(), filename: "vendas-ton-outubro.csv" });
+    h.advance({ seconds: 60 });
+    await h.tick();
+    const sw = byKind("troca_maquininha");
+    expect(sw.evidence.exclusivo).toBe("maquininha:ton");
+    expect(sw.evidence.oferta.startsWith("ton-")).toBe(false);
+    expect(sw.evidence.alternativas.some((a: J) => a.oferta.startsWith("ton-"))).toBe(false);
+
+    const comparison = textsTo(await h.send(ADMIN, `/ofertas ${CNPJ_DIGITS}`), ADMIN);
+    expect(comparison).toContain("*Ton*: R$ 50.000,00/mês em cartão");
+    expect(comparison).toContain("⚠️ só para clientes novos da Ton"); // a equipe vê; o cliente não recebe
+    expect(textsTo(await h.send(ADMIN, "/oferta ton-1-dia"), ADMIN)).toContain("Só para clientes novos da Ton");
   });
 
   it("tabelas de ofertas vencem e a equipe é lembrada", async () => {

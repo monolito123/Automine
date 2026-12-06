@@ -11,10 +11,12 @@
  * - o custo de hoje soma taxas, antecipação e aluguel; vale-refeição fica de fora e continua na solução atual;
  * - cada oferta tem um canal (`canal`: presencial ou online): a venda pela maquininha só é comparada com maquininhas e
  *   a venda por link de pagamento ou loja virtual só com gateways online. Oferta online pode não ter débito: quem vende
- *   no débito pela internet fica sem comparação (a conta seria incompleta).
+ *   no débito pela internet fica sem comparação (a conta seria incompleta);
+ * - tabela que vale só para clientes novos (`so_novos_clientes`) não vai a quem já usa a mesma marca: ele não
+ *   conseguiria essas taxas mudando de plano.
  */
 import { isValidDate, type DateStr } from "../timeutil";
-import { brl, fmtG, pct, pyRound, sortBy, sum, truthy } from "../util";
+import { brl, fmtG, normalize, pct, pyRound, sortBy, sum, truthy } from "../util";
 import type { Acquirer, J } from "./profile";
 
 export const CARD_BUCKETS = ["debito", "credito_vista", "credito_2a6", "credito_7a12"] as const;
@@ -88,6 +90,7 @@ export class OfferSpec {
   notes = "";
   public = true; // tabela pública do site; false = proposta obtida pela equipe
   channel = "presencial"; // presencial (maquininha) | online (link de pagamento, loja virtual)
+  new_clients_only = false; // a tabela só vale para quem ainda não é cliente do provedor
 
   constructor(init: Partial<OfferSpec> = {}) {
     Object.assign(this, init);
@@ -130,6 +133,7 @@ export class OfferSpec {
       notes: String(d.observacao || ""),
       public: truthy(d.publica ?? true),
       channel,
+      new_clients_only: truthy(d.so_novos_clientes),
     });
   }
 
@@ -180,6 +184,15 @@ export class Comparison {
   get saving(): number {
     return this.current_cost - this.offer_cost;
   }
+}
+
+/**
+ * A oferta vale só para clientes novos do provedor e a empresa já vende com ele (`acquirer` é o nome do extrato, como
+ * "Ton" ou "Mercado Pago (online)"): essas taxas não chegam a ela.
+ */
+export function newClientsOnly(offer: OfferSpec, acquirer: string): boolean {
+  const brand = acquirer.endsWith(" (online)") ? acquirer.slice(0, -" (online)".length) : acquirer;
+  return offer.new_clients_only && normalize(offer.provider) === normalize(brand);
 }
 
 /** Meses de vendas nos extratos; mês pela metade conta pela fração coberta (`engine.buildProfile`). */

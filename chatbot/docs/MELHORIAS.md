@@ -30,15 +30,19 @@ Em ordem de impacto para a Automine (comissão por êxito: mais economia comprov
 15. **Exportação completa do banco para fora da Cloudflare:** hoje há o histórico de 30 dias da Cloudflare e as cópias que chegam ao WhatsApp da equipe. Uma exportação cifrada periódica (por exemplo, toda semana para o R2 ou o Google Drive) protege contra a perda da conta. Cada exportação deve sair em até 30 dias, como as cópias de segurança prometidas no Anexo IV.
 16. **Endereço próprio para o robô, com limite de pedidos:** ligar o Worker a um subdomínio como `robo.automine.com.br`, desligar o endereço `workers.dev` e criar na zona uma regra de limite de taxa (o plano gratuito da Cloudflare inclui uma). Pedidos sem o token já param no Worker sem acordar o robô, mas uma enxurrada deles ainda gastaria os 100 mil pedidos diários do Worker. Nesse caso, a conexão do gateway já aberta continua, mas uma reconexão só volta a funcionar depois da meia-noite UTC.
 17. **Painel web somente leitura** para os sócios (economias, comissões, inadimplência), no próprio Worker, com o acesso protegido pelo Cloudflare Access. Hoje tudo é consultado pelo WhatsApp (`/status`, `/ops`, `/resumo`).
-18. **Mais ofertas na vitrine de maquininhas:** cadastrar em `worker/src/data/ofertas.json` outras tabelas públicas (PagBank, Ton, SumUp, Stone…), sempre com o link da tabela oficial e a data da conferência, e publicar de novo (`npx wrangler deploy`). Cada oferta a mais aumenta a chance de uma economia imediata, sem negociação.
-19. **Mais gateways na vitrine online:** a venda por link ou loja virtual já pode trocar sozinha de gateway, mas a vitrine só tem o link de pagamento do Mercado Pago (na hora, 14 e 30 dias). Asaas, Pagar.me, PagBank e SumUp não publicam a tabela completa (falta o crédito sem promoção ou o parcelado de 7 a 12x): confirme com o comercial de cada um e cadastre com `/oferta nova <id> <prazo> online …`, ou complete o `ofertas.json` com a fonte. Boleto com tarifa fixa ainda fica fora da conta da troca.
+18. **Mais ofertas na vitrine de maquininhas:** a vitrine tem as tabelas públicas da InfinitePay, do Mercado Pago e da Ton. As outras grandes não publicam a tabela completa, conferido em dezembro de 2026:
+    - **PagBank:** o custo do parcelado para o vendedor depende de uma taxa por parcela que só aparece no app. O PIX grátis vale nos primeiros 30 dias, e a taxa depois disso não é publicada. As taxas do site são as "iniciais".
+    - **SumUp:** a tabela traz só Visa e Mastercard, e os limites das faixas de faturamento mudam de uma página para outra.
+    - **Stone:** não publica tabela; as taxas são negociadas.
+
+    Confirme com o comercial de cada uma e cadastre com `/oferta nova`, ou complete o `ofertas.json` com a fonte e publique de novo (`npx wrangler deploy`). Cada oferta a mais aumenta a chance de uma economia imediata, sem negociação.
+19. **Mais gateways na vitrine online:** a venda por link ou loja virtual já pode trocar sozinha de gateway. A vitrine tem o link de pagamento do Mercado Pago (na hora, 14 e 30 dias) e o da Ton (14 e 30 dias). Asaas, Pagar.me, PagBank e SumUp não publicam a tabela completa (falta o crédito sem promoção ou o parcelado de 7 a 12x): confirme com o comercial de cada um e cadastre com `/oferta nova <id> <prazo> online …`, ou complete o `ofertas.json` com a fonte. Boleto com tarifa fixa ainda fica fora da conta da troca.
 
 ## Limitações conhecidas (para corrigir)
 
 - **Comparação de preços defasada:** os preços de outras empresas são os da última análise de cada uma, refeita quando ela manda documentos (em geral uma vez por mês).
 - **Medição de compras só para o mesmo produto:** se o cliente trocou para outra marca mais barata por indicação da Automine, a economia não é medida nas notas; vale a presumida ou um `/realizado` da equipe.
 - **Boleto medido só no mesmo gateway:** se o cliente passou a emitir boletos por outro banco ou gateway, a economia não é medida (o extrato do novo emissor teria de ser ligado à economia); vale a presumida ou um `/realizado` da equipe. O mesmo vale para a venda online que mudou de gateway depois da negociação.
-- **Extratos lidos antes da separação por canal:** o que já estava no banco continua como uma adquirente só, com maquininha e venda online juntas. Para separar, peça o extrato de novo ao cliente.
 
 ## Observações sobre o que já existe
 

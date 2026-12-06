@@ -1,5 +1,5 @@
 {
-  "_leia": "Ofertas públicas de maquininhas usadas na comparação 'trocar sozinho'. Taxas em % sobre a venda. 'faixas' vão da menor para a maior: 'ate' é o limite de vendas com cartão por mês (R$) e null quer dizer 'acima da faixa anterior'. 'parcelado' lista as taxas de 2x a 12x. 'outras_bandeiras' são as taxas de Elo, Amex e Hipercard, quando diferentes. Ao atualizar, mude 'verificado_em': o robô troca a versão do banco quando a data daqui for mais nova. 'canal' separa maquininha ('presencial', o padrão) de gateway de venda online ('online': link de pagamento, loja virtual): cada extrato só é comparado com ofertas do próprio canal, e a oferta online pode não ter débito.",
+  "_leia": "Ofertas públicas de maquininhas usadas na comparação 'trocar sozinho'. Taxas em % sobre a venda. 'faixas' vão da menor para a maior: 'ate' é o limite de vendas com cartão por mês (R$) e null quer dizer 'acima da faixa anterior'. 'parcelado' lista as taxas de 2x a 12x. 'outras_bandeiras' são as taxas de Elo, Amex e Hipercard, quando diferentes. Ao atualizar, mude 'verificado_em': o robô troca a versão do banco quando a data daqui for mais nova. 'canal' separa maquininha ('presencial', o padrão) de gateway de venda online ('online': link de pagamento, loja virtual): cada extrato só é comparado com ofertas do próprio canal, e a oferta online pode não ter débito. 'so_novos_clientes': true quando a tabela vale só para quem ainda não é cliente do provedor; quem já vende com a mesma marca não recebe essa oferta.",
   "ofertas": [
     {
       "id": "infinitepay-1-dia",
@@ -210,6 +210,154 @@
           "ate": null,
           "taxas": {"pix": 0.99, "credito_vista": 3.99,
                     "parcelado": [6.52, 8.61, 10.68, 12.65, 13.95, 15.23, 16.49, 17.72, 18.92, 20.11, 21.27]}
+        }
+      ]
+    },
+    {
+      "id": "ton-na-hora",
+      "provedor": "Ton",
+      "plano": "Maquininha, recebimento na hora",
+      "recebimento": "na hora (em até 1 minuto) na Conta Ton, inclusive as vendas parceladas; para receber na hora, a Ton exige que a empresa não tenha contratos em aberto com outras instituições financeiras",
+      "prazo_dias": 0,
+      "custo_inicial": 42.36,
+      "mensalidade": 0.0,
+      "aceita_voucher": false,
+      "so_novos_clientes": true,
+      "url": "https://www.ton.com.br/planos-e-taxas",
+      "fonte": "tabela oficial publicada no site da Ton (Planos e Taxas)",
+      "verificado_em": "2026-12-05",
+      "observacao": "Taxa única de adesão da maquininha, em comodato, sem aluguel e sem mensalidade: T2 (chip e Wi-Fi) por R$ 42,36, com o desconto anunciado em 05/12/2026 (R$ 151,29 sem desconto); T3, com comprovante impresso, por R$ 108,00. Tabela só para clientes novos da Ton: nos primeiros 30 dias ou até R$ 5 mil em vendas valem taxas promocionais menores, que ficam fora da conta; depois, a faixa é definida no início de cada mês pelas vendas do mês anterior. Pix na maquininha grátis com uma chave Pix cadastrada na Conta Ton (sem chave, 0,49% depois dos primeiros 30 dias). Elo e Amex têm taxas próprias; a tabela não cita Hipercard. Vale-refeição (Alelo, Pluxee, Ticket, Up Brasil e VR) só em cadastro com CNPJ e sem taxa publicada: fica fora da comparação. O saldo vai da Conta Ton para a conta bancária do mesmo CNPJ sem custo. Recebimento na hora só sem contratos em aberto com outras instituições financeiras (por exemplo, empréstimo com garantia nas vendas do cartão); sem isso, vale o plano de 1 dia útil.",
+      "faixas": [
+        {
+          "ate": 3000,
+          "taxas": {"pix": 0.0, "debito": 1.98, "credito_vista": 4.86,
+                    "parcelado": [10.86, 12.24, 13.59, 14.92, 16.22, 17.50, 18.76, 19.99, 21.19, 21.39, 21.99]},
+          "outras_bandeiras": {"debito": 3.27, "credito_vista": 6.15,
+                               "parcelado": [12.30, 13.68, 15.03, 16.36, 17.66, 18.94, 20.20, 21.43, 22.78, 23.64, 24.28]}
+        },
+        {
+          "ate": 6000,
+          "taxas": {"pix": 0.0, "debito": 1.43, "credito_vista": 3.36,
+                    "parcelado": [7.38, 8.97, 9.63, 10.50, 11.18, 12.19, 13.04, 13.07, 13.12, 13.17, 13.22]},
+          "outras_bandeiras": {"debito": 2.72, "credito_vista": 4.65,
+                               "parcelado": [8.82, 10.41, 11.07, 11.94, 12.62, 13.63, 14.48, 14.51, 14.71, 15.42, 15.51]}
+        },
+        {
+          "ate": 10000,
+          "taxas": {"pix": 0.0, "debito": 1.34, "credito_vista": 3.31,
+                    "parcelado": [7.18, 8.56, 9.44, 10.31, 11.17, 12.00, 12.50, 12.55, 12.58, 12.61, 12.66]},
+          "outras_bandeiras": {"debito": 2.63, "credito_vista": 4.60,
+                               "parcelado": [8.62, 10.00, 10.88, 11.75, 12.61, 13.44, 13.94, 13.99, 14.17, 14.86, 14.95]}
+        },
+        {
+          "ate": 30000,
+          "taxas": {"pix": 0.0, "debito": 1.25, "credito_vista": 3.05,
+                    "parcelado": [6.59, 8.19, 8.89, 9.76, 11.10, 11.68, 11.73, 11.78, 11.83, 11.88, 11.95]},
+          "outras_bandeiras": {"debito": 2.54, "credito_vista": 4.34,
+                               "parcelado": [8.03, 9.63, 10.33, 11.20, 12.54, 13.12, 13.17, 13.22, 13.42, 14.13, 14.24]}
+        },
+        {
+          "ate": null,
+          "taxas": {"pix": 0.0, "debito": 1.22, "credito_vista": 2.91,
+                    "parcelado": [6.54, 8.14, 8.84, 9.71, 10.79, 10.84, 10.89, 10.94, 10.99, 11.63, 11.73]},
+          "outras_bandeiras": {"debito": 2.51, "credito_vista": 4.20,
+                               "parcelado": [7.98, 9.58, 10.28, 11.15, 12.23, 12.28, 12.33, 12.38, 12.58, 13.88, 14.02]}
+        }
+      ]
+    },
+    {
+      "id": "ton-1-dia",
+      "provedor": "Ton",
+      "plano": "Maquininha, recebimento em 1 dia útil",
+      "recebimento": "em 1 dia útil na Conta Ton, inclusive as vendas parceladas",
+      "prazo_dias": 1,
+      "custo_inicial": 42.36,
+      "mensalidade": 0.0,
+      "aceita_voucher": false,
+      "so_novos_clientes": true,
+      "url": "https://www.ton.com.br/planos-e-taxas",
+      "fonte": "tabela oficial publicada no site da Ton (Planos e Taxas)",
+      "verificado_em": "2026-12-05",
+      "observacao": "Taxa única de adesão da maquininha, em comodato, sem aluguel e sem mensalidade: T2 (chip e Wi-Fi) por R$ 42,36, com o desconto anunciado em 05/12/2026 (R$ 151,29 sem desconto); T3, com comprovante impresso, por R$ 108,00. Tabela só para clientes novos da Ton: nos primeiros 30 dias ou até R$ 5 mil em vendas valem taxas promocionais menores, que ficam fora da conta; depois, a faixa é definida no início de cada mês pelas vendas do mês anterior. Pix na maquininha grátis com uma chave Pix cadastrada na Conta Ton (sem chave, 0,49% depois dos primeiros 30 dias). Elo e Amex têm taxas próprias; a tabela não cita Hipercard. Vale-refeição (Alelo, Pluxee, Ticket, Up Brasil e VR) só em cadastro com CNPJ e sem taxa publicada: fica fora da comparação. O saldo vai da Conta Ton para a conta bancária do mesmo CNPJ sem custo.",
+      "faixas": [
+        {
+          "ate": 3000,
+          "taxas": {"pix": 0.0, "debito": 1.69, "credito_vista": 3.86,
+                    "parcelado": [9.86, 11.24, 12.59, 13.92, 15.22, 16.50, 17.76, 18.99, 20.19, 20.39, 21.39]},
+          "outras_bandeiras": {"debito": 2.98, "credito_vista": 5.15,
+                               "parcelado": [11.30, 12.68, 14.03, 15.36, 16.66, 17.94, 19.20, 20.43, 21.78, 22.64, 23.68]}
+        },
+        {
+          "ate": 6000,
+          "taxas": {"pix": 0.0, "debito": 1.39, "credito_vista": 3.34,
+                    "parcelado": [7.29, 8.35, 9.23, 10.10, 10.85, 10.90, 10.95, 11.00, 11.05, 11.73, 12.38]},
+          "outras_bandeiras": {"debito": 2.68, "credito_vista": 4.63,
+                               "parcelado": [8.73, 9.79, 10.67, 11.54, 12.29, 12.34, 12.39, 12.44, 12.64, 13.98, 14.67]}
+        },
+        {
+          "ate": 10000,
+          "taxas": {"pix": 0.0, "debito": 1.32, "credito_vista": 3.25,
+                    "parcelado": [6.69, 7.76, 8.64, 9.51, 10.37, 10.87, 10.92, 10.97, 11.02, 11.70, 12.35]},
+          "outras_bandeiras": {"debito": 2.61, "credito_vista": 4.54,
+                               "parcelado": [8.13, 9.20, 10.08, 10.95, 11.81, 12.31, 12.36, 12.41, 12.61, 13.95, 14.64]}
+        },
+        {
+          "ate": 30000,
+          "taxas": {"pix": 0.0, "debito": 1.22, "credito_vista": 3.02,
+                    "parcelado": [5.38, 6.11, 7.84, 8.56, 9.27, 9.98, 10.68, 10.94, 10.99, 11.67, 11.73]},
+          "outras_bandeiras": {"debito": 2.51, "credito_vista": 4.31,
+                               "parcelado": [6.82, 7.55, 9.28, 10.00, 10.71, 11.42, 12.12, 12.38, 12.58, 13.92, 14.02]}
+        },
+        {
+          "ate": null,
+          "taxas": {"pix": 0.0, "debito": 1.19, "credito_vista": 2.85,
+                    "parcelado": [5.33, 6.06, 7.79, 8.51, 9.22, 9.93, 10.63, 10.91, 10.96, 11.46, 11.51]},
+          "outras_bandeiras": {"debito": 2.48, "credito_vista": 4.14,
+                               "parcelado": [6.77, 7.50, 9.23, 9.95, 10.66, 11.37, 12.07, 12.35, 12.55, 13.71, 13.80]}
+        }
+      ]
+    },
+    {
+      "id": "ton-link-14-dias",
+      "provedor": "Ton",
+      "plano": "Link de pagamento, recebimento em 14 dias",
+      "canal": "online",
+      "recebimento": "em 14 dias na Conta Ton",
+      "prazo_dias": 14,
+      "mensalidade": 0.0,
+      "aceita_voucher": false,
+      "so_novos_clientes": true,
+      "url": "https://www.ton.com.br/planos-e-taxas",
+      "fonte": "tabela oficial publicada no site da Ton (Planos e Taxas, aba Link de Pagamento)",
+      "verificado_em": "2026-12-05",
+      "observacao": "Venda online por link de pagamento, sem mensalidade e com a mesma taxa para todas as bandeiras; o parcelado vai até 21x, e a comparação usa até 12x. Tabela só para clientes novos da Ton. Sem débito, e o Pix fica fora da comparação: a tabela do link não traz a taxa do Pix.",
+      "faixas": [
+        {
+          "ate": null,
+          "taxas": {"credito_vista": 3.69,
+                    "parcelado": [7.52, 8.90, 10.25, 11.58, 12.88, 14.16, 15.42, 16.65, 17.85, 19.04, 19.49]}
+        }
+      ]
+    },
+    {
+      "id": "ton-link-30-dias",
+      "provedor": "Ton",
+      "plano": "Link de pagamento, recebimento em 30 dias",
+      "canal": "online",
+      "recebimento": "em 30 dias na Conta Ton",
+      "prazo_dias": 30,
+      "mensalidade": 0.0,
+      "aceita_voucher": false,
+      "so_novos_clientes": true,
+      "url": "https://www.ton.com.br/planos-e-taxas",
+      "fonte": "tabela oficial publicada no site da Ton (Planos e Taxas, aba Link de Pagamento)",
+      "verificado_em": "2026-12-05",
+      "observacao": "Venda online por link de pagamento, sem mensalidade e com a mesma taxa para todas as bandeiras; o parcelado vai até 21x, e a comparação usa até 12x. Tabela só para clientes novos da Ton. Sem débito, e o Pix fica fora da comparação: a tabela do link não traz a taxa do Pix.",
+      "faixas": [
+        {
+          "ate": null,
+          "taxas": {"credito_vista": 3.19,
+                    "parcelado": [7.02, 8.40, 9.75, 11.08, 12.38, 13.66, 14.92, 16.15, 17.35, 18.54, 18.99]}
         }
       ]
     }

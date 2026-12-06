@@ -226,7 +226,7 @@ export function analyze(profile: Profile, refs: Refs): Finding[] {
     //    maquininha, venda online com gateway online. Resumo que mistura os dois canais não entra.
     let switched: offerMath.Comparison | null = null;
     const otherShare = refs.call("pagamentos.outras_bandeiras") / 100;
-    const pool = offers.filter((o) => o.channel === (online ? "online" : "presencial"));
+    const pool = offers.filter((o) => o.channel === (online ? "online" : "presencial") && !offerMath.newClientsOnly(o, name));
     if (pool.length && !truthy(acq.misto)) {
       const [days, how] = offerMath.settlementDays(acq, payments.prazo_recebimento ?? null);
       const ranked = offerMath.rank(acq, pool, otherShare, days);

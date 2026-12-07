@@ -74,10 +74,19 @@ def _escala_log(v, lo, hi):
     return min(1.0, math.log10(v / lo) / math.log10(hi / lo))
 
 
+def capital_atipico(e):
+    """Capital social muito alto com 1 ou 2 unidades costuma ser holding, SPE ou erro de cadastro."""
+    return e['capital'] >= 5e8 and e['un_brasil'] <= 2
+
+
+def capital_util(e):
+    return min(e['capital'], 1e7) if capital_atipico(e) else e['capital']
+
+
 def componentes(e):
     """e: dict com segmento, capital, porte, un_local, un_brasil, n_ufs, matriz_local, simples, natureza."""
     inten, ader, rec = PARAM.get(e['segmento'], (0.5, 0.5, 0.5))
-    cap = _escala_log(e['capital'], 1e5, 1e9)
+    cap = _escala_log(capital_util(e), 1e5, 1e9)
     uni = _escala_log(max(e['un_brasil'], 1), 1, 200) if e['un_brasil'] > 1 else 0.0
     porte = {'05': 1.0, '03': 0.4, '01': 0.1}.get(e['porte'], 0.3)
     financeiro = 0.40 * cap + 0.25 * uni + 0.15 * porte + 0.20 * inten
@@ -87,11 +96,11 @@ def componentes(e):
     nacional = 1.0 if e['n_ufs'] <= 2 else 0.6 if e['n_ufs'] <= 5 else 0.3
     fechamento = 0.45 * ader + 0.25 * local + 0.15 * regime + 0.15 * nacional
     # Acessibilidade: sede no DF/entorno, porte médio (gigantes têm compras centralizadas), sociedade fechada.
-    if e['capital'] >= 5e8 or e['un_brasil'] > 150:
+    if capital_util(e) >= 5e8 or e['un_brasil'] > 150:
         faixa = 0.3
-    elif e['capital'] >= 5e7 or e['un_brasil'] > 40:
+    elif capital_util(e) >= 5e7 or e['un_brasil'] > 40:
         faixa = 0.7
-    elif e['capital'] >= 5e5:
+    elif capital_util(e) >= 5e5:
         faixa = 1.0
     else:
         faixa = 0.6
@@ -153,19 +162,19 @@ def regiao(uf, municipio, bairro, cep):
 # Agrupamento em dias de visita (rota por proximidade das RAs).
 DIA = {
     'SIA / SCIA': 1, 'SOF Norte / SOF Sul': 1, 'Guará': 1, 'Núcleo Bandeirante': 1, 'Riacho Fundo': 1, 'SAAN': 1,
-    'Taguatinga': 2, 'Águas Claras': 2, 'Vicente Pires': 2,
-    'Ceilândia': 3, 'Samambaia': 3, 'Recanto das Emas': 3,
-    'Gama': 4, 'Santa Maria': 4, 'Polo JK': 4,
-    'Plano Piloto': 5, 'Sudoeste / Cruzeiro': 5, 'Lago Sul': 5, 'Lago Norte': 5, 'Paranoá': 5, 'São Sebastião': 5,
-    'Sobradinho': 6, 'Planaltina-DF': 6, 'Brazlândia': 6,
+    'Taguatinga': 2, 'Águas Claras': 2, 'Vicente Pires': 2, 'Ceilândia': 2, 'Samambaia': 2, 'Recanto das Emas': 2,
+    'Gama': 3, 'Santa Maria': 3, 'Polo JK': 3,
+    'Plano Piloto': 4, 'Sudoeste / Cruzeiro': 4, 'Lago Sul': 4, 'Lago Norte': 4, 'Paranoá': 4, 'São Sebastião': 4,
+    'Sobradinho': 5, 'Planaltina-DF': 5, 'Brazlândia': 5,
 }
-NOME_DIA = {1: 'Dia 1 — SIA, SOF, SAAN, Guará, Núcleo Bandeirante', 2: 'Dia 2 — Taguatinga, Águas Claras, Vicente Pires',
-            3: 'Dia 3 — Ceilândia, Samambaia, Recanto das Emas', 4: 'Dia 4 — Gama, Santa Maria, Polo JK',
-            5: 'Dia 5 — Plano Piloto e Lagos', 6: 'Dia 6 — Sobradinho, Planaltina, Brazlândia', 7: 'Dia 7 — Entorno (GO)'}
+NOME_DIA = {1: 'Rota SIA — SIA, SOF, SAAN, Guará, Núcleo Bandeirante, Riacho Fundo',
+            2: 'Rota Oeste — Taguatinga, Águas Claras, Vicente Pires, Ceilândia, Samambaia, Recanto das Emas',
+            3: 'Rota Sul — Gama, Santa Maria, Polo JK', 4: 'Rota Centro — Plano Piloto e Lagos',
+            5: 'Rota Norte — Sobradinho, Planaltina, Brazlândia', 6: 'Rota Entorno (GO)'}
 
 
 def dia(reg):
-    return 7 if reg.startswith('Entorno') else DIA.get(reg, 5)
+    return 6 if reg.startswith('Entorno') else DIA.get(reg, 4)
 
 
 WEBMAIL = {'gmail.com', 'hotmail.com', 'yahoo.com', 'yahoo.com.br', 'outlook.com', 'live.com', 'bol.com.br', 'uol.com.br',

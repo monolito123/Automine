@@ -11,7 +11,7 @@ from urllib.parse import quote_plus
 import xlsxwriter
 
 from . import benchmark as B
-from .ranking import (FAMILIA, NOME_DIA, OPORT, PESOS, componentes, dia, dominio, natureza_excluida, nota, regiao)
+from .ranking import (FAMILIA, capital_atipico, NOME_DIA, OPORT, PESOS, componentes, dia, dominio, natureza_excluida, nota, regiao)
 
 FONTE_RFB = 'Receita Federal — Dados Abertos CNPJ, edição 2026-11 (arquivos.receitafederal.gov.br)'
 HOJE = date.today().isoformat()
@@ -76,7 +76,8 @@ PORTE = {'01': 'Microempresa', '03': 'Empresa de pequeno porte', '05': 'Demais (
 def porte_txt(e):
     p = PORTE.get(e['porte'], 'Não informado')
     f = 'Simples Nacional' if e['simples'] == 'S' else 'fora do Simples'
-    return f"{p} (RFB); capital social R$ {e['capital']:,.0f}; {f}".replace(',', '.')
+    alerta = ' — CAPITAL ATÍPICO para 1–2 unidades (holding/SPE?): verificar; nota usa teto de R$ 10 mi' if capital_atipico(e) else ''
+    return f"{p} (RFB); capital social R$ {e['capital']:,.0f}; {f}".replace(',', '.') + alerta
 
 
 def acesso_txt(e):
@@ -138,16 +139,18 @@ def selecionar(empresas):
     return pres, gc
 
 
-def escolher_visitas(top30, n=15, dias=3):
-    """Escolhe os dias com mais nota somada entre os 30 melhores e pega os melhores de cada dia."""
-    soma = {}
+def escolher_visitas(top30, n=15, por_dia=5):
+    """Dias de rota em ordem de nota somada (5 melhores de cada dia) entre os 30 melhores, até n visitas."""
+    grupos = {}
     for e in top30:
-        soma[e['dia']] = soma.get(e['dia'], 0) + e['nota']
-    melhores = sorted(soma, key=lambda d: -soma[d])[:dias]
-    cand = [e for e in top30 if e['dia'] in melhores]
-    if len(cand) < n:
-        cand += [e for e in top30 if e not in cand]
-    return sorted(cand[:n], key=lambda e: (e['dia'], e['regiao'], -e['nota']))
+        grupos.setdefault(e['dia'], []).append(e)
+    valor = {d: sum(x['nota'] for x in es[:por_dia]) for d, es in grupos.items()}
+    escolha = []
+    for d in sorted(grupos, key=lambda d: -valor[d]):
+        escolha += grupos[d][:por_dia]
+        if len(escolha) >= n:
+            break
+    return sorted(escolha[:n], key=lambda e: (e['dia'], e['regiao'], -e['nota']))
 
 
 # ----------------------------- XLSX -----------------------------
@@ -404,7 +407,7 @@ def dashboard(path, empresas, pres, top30, visitas, gc, metricas):
     kpis = ''.join(f'<div class=kpi><b>{v}</b>{k}</div>' for k, v in [
         ('Estabelecimentos no recorte RFB', f"{m['estabelecimentos']:,}".replace(',', '.')),
         ('Empresas avaliadas', f"{m['empresas']:,}".replace(',', '.')), ('Prospecção presencial', len(pres)),
-        ('Visitas prioritárias', len(visitas)), ('Grandes contas', len(gc)), ('Gasto com APIs', 'R$ 0,00')])
+        ('Visitas prioritárias', len(visitas)), ('Dias de rota', len({e['dia'] for e in visitas})), ('Grandes contas', len(gc)), ('Gasto com APIs', 'R$ 0,00')])
     doc = f'''<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Automine — Dashboard comercial</title><style>
 :root{{--bg:#0f0b1c;--card:#1b1530;--ink:#efe9ff;--mut:#a79fc2;--gold:#f5c451;--line:#2d2547}}
@@ -422,7 +425,7 @@ td.n{{text-align:right;font-variant-numeric:tabular-nums}}.bar{{display:grid;gri
 <h1>Automine — Inteligência comercial DF</h1><p class=mut>Base aberta CNPJ da Receita Federal (edição 2026-11), gerado em {HOJE}. Sem faturamento presumido:
 porte por capital social e nº de unidades. Nota = financeiro 35% · fechamento 30% · acessibilidade 20% · recorrência 15%.</p>
 <div class=kpis>{kpis}</div>
-<section><h2>15 visitas prioritárias (roteiro em 3 dias)</h2>{tab(visitas)}</section>
+<section><h2>15 visitas prioritárias (até 5 por dia)</h2>{tab(visitas)}</section>
 <div class=grid><section><h2>Prospecção presencial por segmento</h2>{barras(seg)}</section>
 <section><h2>Prospecção presencial por região</h2>{barras(reg)}</section></div>
 <section><h2>Top 30 — prospecção presencial</h2>{tab(top30)}</section>

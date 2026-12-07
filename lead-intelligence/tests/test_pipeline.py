@@ -107,3 +107,15 @@ def test_build_gera_entregaveis(base):
     wb = openpyxl.load_workbook(out / 'prospeccao_presencial.xlsx')
     assert wb.sheetnames == ['100 empresas', 'Top 30', '15 visitas']
     assert '<script' not in (out / 'dashboard_comercial.html').read_text()
+
+
+def test_capital_atipico_nao_infla_nota():
+    base = dict(segmento='Atacadistas e distribuidoras', porte='05', un_local=1, un_brasil=1, n_ufs=1, matriz_local=True,
+                simples='N', natureza='2062')
+    assert ranking.nota(dict(base, capital=1e10))[0] == ranking.nota(dict(base, capital=1e7))[0]
+
+
+def test_visitas_ate_cinco_por_dia():
+    es = [dict(basico=str(i), dia=1 + i % 4, regiao='X', nota=90 - i) for i in range(30)]
+    vis = build.escolher_visitas(es)
+    assert len(vis) == 15 and all(sum(1 for v in vis if v['dia'] == d) <= 5 for d in (1, 2, 3, 4))

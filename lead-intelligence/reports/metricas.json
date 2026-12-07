@@ -5,5 +5,17 @@
  "grandes": 50,
  "visitas": 15,
  "gerado": "2026-12-07",
- "gasto_api_brl": 0
+ "gasto_api_brl": 0,
+ "validadas": 30,
+ "benchmark": 50,
+ "benchmark_por_classe": {
+  "Alternativa inadequada": 4,
+  "Alternativa superior": 4,
+  "Equivalência provável, sujeita à validação": 24,
+  "Equivalência técnica comprovada": 10,
+  "Sem ganho de preço relevante (negociar volume)": 8
+ },
+ "hipoteses_servico": 6,
+ "fornecedores": 19,
+ "fichas": 15
 }

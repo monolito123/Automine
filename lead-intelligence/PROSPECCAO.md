@@ -50,3 +50,19 @@ Saída em `reports/`: `prospeccao_presencial.xlsx`, `grandes_contas.xlsx`, `alte
 - Google Places: nenhuma chamada (sem chave configurada; o módulo continua em dry-run). Links do Maps são URLs
   públicas gratuitas. Gasto com APIs: R$ 0.
 - Base RFB: download público gratuito (~6,5 GB por edição). Os ZIPs e o SQLite ficam fora do Git.
+
+## 0.3.0 — validação, retorno por hora e contrato
+
+```bash
+# só se quiser renovar a checagem cadastral (gratuita, sem chave, com cache: não repete CNPJ já consultado)
+python -m pipeline.validate recorte.sqlite data/brasilapi_top30.json
+python -m pipeline.build recorte.sqlite reports
+```
+
+- **Validação** (`pipeline/validacao_top30.py`): só dados da empresa (situação, endereço, site, telefone do cadastro, controle, porte publicado). Sem sócios nem contatos pessoais (LGPD). Situação 30/30 ativa em 07/12/2026.
+- **Autonomia decisória**: local (sede/decisão no DF: 15), a confirmar (10), externa (5: Drogaria Rosário/Profarma, Ciplan/Vicat, Real Expresso e Rápido Federal/Guanabara, CBV/Vision One).
+- **Retorno por hora** (`pipeline/qualify.py`): índice = potencial × probabilidade ÷ horas ÷ (1 + 0,1 × prazo). Horas: 6 base, +4 decisão externa, +2 controle a confirmar, +4 conta grande, +2 risco. Probabilidade cai para 40% com decisão externa e pela metade com risco reputacional (CADE/CPI/TCU). Premissas, não dados.
+- **Seleção das 15**: maior índice, uma conta por grupo, sem risco reputacional (Cascol e VTCLog ficam para avaliação jurídica), até 5 por rota.
+- **Benchmark (50)**: `canal` = mesmo item em canais diferentes (equivalência comprovada); `marca` = especificação equivalente declarada (provável até validar amostra, CA ou homologação); `tecnologia` = exige projeto e investimento. Sem preço público = "cotar", sem economia calculada.
+- **Aderência ao contrato** (`pipeline/contrato.py`): Alta = documento do Anexo II + frente automatizada no robô; Média = documento do Anexo II com análise manual ou investimento a deduzir; Baixa = fora do Anexo II, exige nova frente (cl. 2.3). Economia líquida deduz implantação (1.1 b), recorrente por até 24 meses (7.2), crédito tributário só quando compensado (7.3).
+- **Painel** (`reports/painel_comercial.html`): filtros, pipeline com as etapas de `core.STAGES`, acompanhamento das visitas salvo no navegador (localStorage) e exportação CSV. Nada é enviado a servidor.

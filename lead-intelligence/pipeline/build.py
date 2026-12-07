@@ -11,6 +11,10 @@ from urllib.parse import quote_plus
 import xlsxwriter
 
 from . import benchmark as B
+from . import contrato as K
+from . import fichas as FICHAS
+from . import painel as PAINEL
+from . import qualify as Q
 from .ranking import (FAMILIA, capital_atipico, NOME_DIA, OPORT, PESOS, componentes, dia, dominio, natureza_excluida, nota, regiao)
 
 FONTE_RFB = 'Receita Federal — Dados Abertos CNPJ, edição 2026-11 (arquivos.receitafederal.gov.br)'
@@ -226,7 +230,34 @@ def xlsx_presencial(path, pres, top30, visitas):
     pri = lambda e: 'P1 — visitar' if e['basico'] in vis else 'P2 — top 30' if e['basico'] in top else 'P3 — base'
     _sheet(wb, f, '100 empresas', COLS_EMP, [linha_emp(i, e, pri(e)) for i, e in enumerate(pres, 1)], W_EMP, AVISO)
     _sheet(wb, f, 'Top 30', COLS_EMP, [linha_emp(i, e, pri(e)) for i, e in enumerate(top30, 1)], W_EMP, AVISO)
-    _sheet(wb, f, '15 visitas', COLS_EMP, [linha_emp(i, e, pri(e)) for i, e in enumerate(visitas, 1)], W_EMP, AVISO)
+    _sheet(wb, f, '15 visitas', COLS_EMP, [linha_emp(i, e, pri(e)) for i, e in enumerate(visitas, 1)], W_EMP,
+           AVISO + ' Seleção revisada por retorno/hora (aba Reclassificação R-h).')
+    if all('q' in e for e in top30):
+        vrows = []
+        for i, e in enumerate(top30, 1):
+            v = e['q']['validacao']
+            vrows.append([i, e['razao'], v['nome'], fmt_cnpj(e['cnpj']), v['situacao'], f"{e['endereco']}, {e['bairro']}, {e['municipio']}/{e['uf']}",
+                          v['site'] or 'não encontrado', v['contato'], v['autonomia'], v['evidencia'], v['risco'] or '—',
+                          v['fontes'].replace(' ; ', '\n') or 'cadastro RFB/BrasilAPI', v['data']])
+        _sheet(wb, f, 'Validação top 30', ['#', 'Razão social', 'Nome comercial', 'CNPJ', 'Situação (BrasilAPI)', 'Endereço (RFB)', 'Site',
+                                           'Contato institucional', 'Autonomia decisória', 'Evidência de potencial e controle', 'Riscos', 'Fontes', 'Data'],
+               vrows, {'Razão social': 30, 'Endereço (RFB)': 34, 'Evidência de potencial e controle': 60, 'Riscos': 45, 'Fontes': 60,
+                       'Contato institucional': 30, 'Autonomia decisória': 22},
+               'Validação pública de 07/12/2026: situação e telefone pela BrasilAPI (espelho RFB); controle e porte por notícias citadas. '
+               'Só dados da empresa (sem sócios ou contatos pessoais). "Não encontrado" = a pesquisa pública não achou.')
+        ordem = sorted(top30, key=lambda e: e['q']['posicao'])
+        rrows = [[e['q']['posicao'], (e['q']['indice'], 'n'), (e['nota'], 'n'), e['q']['validacao']['nome'], e['segmento'], NOME_DIA[e['dia']],
+                  e['q']['validacao']['autonomia'], e['q']['acesso_dono'], e['q']['horas'], e['q']['prazo_meses'], e['q']['dificuldade'],
+                  e['q']['prob'], e['q']['potencial'], 'Selecionada' if e['basico'] in vis else e['q']['motivo_fora'],
+                  ('', 'inp'), f"=IF(ISNUMBER(O{r}),O{r}*12*2*0.10*0.25*L{r}/I{r},\"\")"]
+                 for r, e in ((i + 3, e) for i, e in enumerate(ordem))]
+        _sheet(wb, f, 'Reclassificação R-h', ['Posição', 'Índice retorno/hora (0–100)', 'Nota RFB', 'Empresa', 'Segmento', 'Rota', 'Autonomia',
+                                              'Acesso a donos/gestores', 'Horas até proposta', 'Prazo comercial (meses)', 'Dificuldade (1–5)',
+                                              'Probabilidade relativa', 'Potencial relativo', 'Situação', 'Gasto mensal endereçável (preencher)',
+                                              'R$/hora esperado (10% de economia, 24 meses, plano Prata)'], rrows,
+               {'Empresa': 30, 'Rota': 34, 'Situação': 34, 'Segmento': 26},
+               'Índice = potencial × probabilidade ÷ horas ÷ (1 + 0,1 × prazo), premissas em pipeline/qualify.py. R$/hora só com gasto real: '
+               'gasto × 24 meses (cl. 7.2) × 10% (cenário base) × 25% (Prata) × probabilidade ÷ horas.')
     wb.close()
 
 
@@ -268,7 +299,8 @@ def xlsx_alternativas(path):
     cols = ['Categoria', 'Segmentos-alvo', 'Item de referência', 'Especificação', 'Preço mín. (R$)', 'Preço máx. (R$)', 'Alternativa',
             'Especificação alt.', 'Preço mín. alt. (R$)', 'Preço máx. alt. (R$)', 'Unidade', 'Economia unitária (meio da faixa)',
             'Economia %', 'Classificação', 'Vida útil considerada (anos)', 'Quantidade (preencher)', 'Economia na compra',
-            'TCO 1 ano', 'TCO 3 anos', 'TCO 5 anos', 'Riscos e validações', 'Fontes', 'Data da pesquisa']
+            'TCO 1 ano', 'TCO 3 anos', 'TCO 5 anos', 'Riscos e validações', 'Fontes', 'Data da pesquisa', 'Tipo de comparação',
+            'Aderência contratual']
     rows = []
     for i, it in enumerate(B.ITENS):
         r = i + 3  # linha Excel (aviso + cabeçalho)
@@ -284,9 +316,11 @@ def xlsx_alternativas(path):
         rows.append([it['categoria'], it['segmentos'], it['atual'], it['atual_spec'], (a_min, 'brl') if a_min != '' else '',
                      (a_max, 'brl') if a_max != '' else '', it['alt'], it['alt_spec'], (it['alt_min'], 'brl'), (it['alt_max'], 'brl'),
                      it['unidade'], eco, pct, it['classificacao'], it['vida_util_anos'], ('', 'inp'), compra, tco(1), tco(3), tco(5),
-                     it['riscos'], it['fontes'].replace(' ; ', '\n'), B.DATA_PESQUISA])
+                     it['riscos'], it['fontes'].replace(' ; ', '\n'), B.DATA_PESQUISA,
+                     {'canal': 'Mesmo item, canal diferente', 'marca': 'Troca de marca/modelo', 'tecnologia': 'Troca de tecnologia'}[it['tipo']],
+                     K.texto(K.aderencia_item(it))])
     _sheet(wb, f, 'Benchmark', cols, rows, {'Item de referência': 28, 'Alternativa': 28, 'Riscos e validações': 60, 'Fontes': 60,
-                                            'Especificação': 30, 'Especificação alt.': 30, 'Classificação': 28},
+                                            'Especificação': 30, 'Especificação alt.': 30, 'Classificação': 28, 'Aderência contratual': 60},
            'Preços à vista observados em lojas públicas em 07/12/2026 (faixa mín–máx). Não descrevem o que uma empresa usa: '
            'servem para cotar no diagnóstico. TCO = economia na compra × reposições no período (só itens com preço dos dois lados). '
            'Células amarelas: preencher.')
@@ -312,11 +346,17 @@ def xlsx_alternativas(path):
               (h['pct_conservador'], 'pct'), (h['pct_base'], 'pct') if h['pct_base'] is not None else 'sem % público',
               (h['pct_otimista'], 'pct') if h['pct_otimista'] is not None else 'sem % público', h['dado_necessario'],
               h['fontes'].replace(' ; ', '\n')] for h in B.HIPOTESES]
+    for row, h in zip(hrows, B.HIPOTESES):
+        row.append(K.texto(K.aderencia_hipotese(h)))
     _sheet(wb, f, 'Hipóteses de serviço', ['Categoria', 'Segmentos', 'Referência pública', 'Cenário conservador', 'Cenário base',
-                                           'Cenário otimista', 'Dado necessário', 'Fontes'], hrows,
+                                           'Cenário otimista', 'Dado necessário', 'Fontes', 'Aderência contratual'], hrows,
            {'Referência pública': 70, 'Dado necessário': 50, 'Fontes': 60, 'Categoria': 34},
            'Percentuais de cenário: conservador = 0 (nada garantido); otimista = referência pública citada; base = premissa interna '
            'abaixo da referência. Só viram número depois de ler as faturas/contratos do cliente.')
+    _sheet(wb, f, 'Fornecedores', ['Categoria', 'Empresas', 'Tipo', 'Alavanca de negociação (recomendação)'], [list(x) for x in B.FORNECEDORES],
+           {'Empresas': 50, 'Alavanca de negociação (recomendação)': 60, 'Categoria': 26},
+           'Fabricantes, distribuidores e importadores citados nas fontes do benchmark. Alavanca = recomendação de negociação '
+           '(volume, contrato anual, compra direta), não condição já oferecida pelo fornecedor.')
     wb.close()
 
 
@@ -335,11 +375,11 @@ def xlsx_ranking(path, pres, gc):
     cols = ['#', 'Frente', 'Nota', 'Empresa', 'CNPJ', 'Segmento', 'Região', 'Categoria de oportunidade', 'Evidência',
             'Gasto mensal na categoria (preencher no diagnóstico)', '% conservador', '% base', '% otimista',
             'Economia anual conservadora', 'Economia anual base', 'Economia anual otimista', 'Remuneração Automine (base, plano escolhido)',
-            'Esforço estimado (h até proposta)', 'Remuneração base por hora', 'Fonte da referência']
+            'Esforço estimado (h até proposta)', 'Remuneração base por hora', 'Fonte da referência', 'Aderência contratual']
     rows, i = [], 0
     alvo = [('Presencial', e) for e in pres[:30]] + [('Grandes contas', e) for e in gc[:20]]
     for frente, e in alvo:
-        horas = 6 if frente == 'Presencial' else 16
+        horas = e['q']['horas'] if frente == 'Presencial' and 'q' in e else 6 if frente == 'Presencial' else 16
         for h in B.HIPOTESES:
             casa = any(s.strip().split(' ')[0] in e['segmento'] for s in h['segmentos'].split(';')) or h['segmentos'].startswith('Todos')
             if not casa or h['pct_base'] is None:
@@ -350,8 +390,9 @@ def xlsx_ranking(path, pres, gc):
                          e['segmento'], e['regiao'], h['categoria'], 'Hipótese — exige faturas/contratos', ('', 'inp'),
                          (h['pct_conservador'], 'pct'), (h['pct_base'], 'pct'), (h['pct_otimista'], 'pct'),
                          f'=IF(ISNUMBER(J{r}),J{r}*12*K{r},"")', f'=IF(ISNUMBER(J{r}),J{r}*12*L{r},"")', f'=IF(ISNUMBER(J{r}),J{r}*12*M{r},"")',
-                         f"=IF(ISNUMBER(O{r}),O{r}*Parâmetros!$B$7,\"\")", horas, f'=IF(ISNUMBER(Q{r}),Q{r}/R{r},"")', h['fontes']])
-    _sheet(wb, f, 'Ranking', cols, rows, {'Empresa': 34, 'Categoria de oportunidade': 34, 'Fonte da referência': 50},
+                         f"=IF(ISNUMBER(O{r}),O{r}*Parâmetros!$B$7,\"\")", horas, f'=IF(ISNUMBER(Q{r}),Q{r}/R{r},"")', h['fontes'],
+                         K.texto(K.aderencia_hipotese(h))])
+    _sheet(wb, f, 'Ranking', cols, rows, {'Empresa': 34, 'Categoria de oportunidade': 34, 'Fonte da referência': 50, 'Aderência contratual': 60},
            'Economia potencial identificada ≠ economia realizada: valores só aparecem quando o gasto real da categoria é preenchido. '
            'Ordene por "Remuneração base por hora" depois do diagnóstico para decidir onde investir horas. Esforço = premissa interna.')
     wb.close()
@@ -361,8 +402,9 @@ def xlsx_ranking(path, pres, gc):
 
 def roteiro_md(path, visitas, top30):
     L = [f'# Roteiro de visitas — Automine ({HOJE})', '',
-         'Gerado do ranking (pipeline/build.py). Endereços do cadastro da Receita Federal: confirme horário e recepção antes de ir. '
-         'Links abrem o Google Maps (URL pública, sem chamada de API, custo zero).', '']
+         'Seleção revisada por retorno esperado por hora (pipeline/qualify.py), até 5 visitas por dia, sem contas com risco reputacional '
+         'e uma conta por grupo. Endereços do cadastro da Receita Federal: confirme horário e recepção antes de ir. '
+         'Links abrem o Google Maps (URL pública, sem chamada de API, custo zero). Fichas individuais em `fichas/`.', '']
     por_dia = {}
     for e in visitas:
         por_dia.setdefault(e['dia'], []).append(e)
@@ -373,17 +415,21 @@ def roteiro_md(path, visitas, top30):
             url = ('https://www.google.com/maps/dir/?api=1&origin=' + paradas[0] + '&destination=' + paradas[-1] +
                    ('&waypoints=' + '%7C'.join(paradas[1:-1]) if len(paradas) > 2 else '') + '&travelmode=driving')
             L += [f'[Abrir rota do dia no Google Maps]({url})', '']
-        L += ['| # | Empresa | Segmento | Região | Endereço | Telefone (RFB) | Nota | Argumento |', '|---|---|---|---|---|---|---|---|']
+        if d == 6 and len({e['municipio'] for e in es}) > 1:
+            L += ['> Entorno: municípios distantes entre si — dividir em dois meios-períodos ou agendar por telefone antes.', '']
+        L += ['| # | Empresa | Segmento | Região | Endereço | Telefone (RFB) | Nota | Índice R/h | Argumento |',
+              '|---|---|---|---|---|---|---|---|---|']
         for i, e in enumerate(es, 1):
             nome = e['fantasia'] or e['razao']
             L.append(f"| {i} | [{nome}]({e['maps']}) | {e['segmento']} | {e['regiao']} | {e['endereco']}, {e['bairro']} | "
-                     f"{e['telefone']} | {e['nota']} | {argumento(e)} |")
+                     f"{e['telefone']} | {e['nota']} | {e.get('q', {}).get('indice', '')} | {argumento(e)} |")
         L.append('')
     L += ['## Reserva (top 30 fora do roteiro)', '']
     vis = {e['basico'] for e in visitas}
     for e in top30:
         if e['basico'] not in vis:
-            L.append(f"- {e['fantasia'] or e['razao']} — {e['segmento']}, {e['regiao']} (nota {e['nota']}) — [mapa]({e['maps']})")
+            fora = e.get('q', {}).get('motivo_fora', '')
+            L.append(f"- {e['fantasia'] or e['razao']} — {e['segmento']}, {e['regiao']} (nota {e['nota']}){' — ' + fora if fora else ''} — [mapa]({e['maps']})")
     Path(path).write_text('\n'.join(L) + '\n', encoding='utf-8')
 
 
@@ -425,11 +471,13 @@ td.n{{text-align:right;font-variant-numeric:tabular-nums}}.bar{{display:grid;gri
 <h1>Automine — Inteligência comercial DF</h1><p class=mut>Base aberta CNPJ da Receita Federal (edição 2026-11), gerado em {HOJE}. Sem faturamento presumido:
 porte por capital social e nº de unidades. Nota = financeiro 35% · fechamento 30% · acessibilidade 20% · recorrência 15%.</p>
 <div class=kpis>{kpis}</div>
-<section><h2>15 visitas prioritárias (até 5 por dia)</h2>{tab(visitas)}</section>
+<section><h2>15 visitas prioritárias (retorno por hora, até 5 por dia)</h2>{tab(visitas)}</section>
 <div class=grid><section><h2>Prospecção presencial por segmento</h2>{barras(seg)}</section>
 <section><h2>Prospecção presencial por região</h2>{barras(reg)}</section></div>
 <section><h2>Top 30 — prospecção presencial</h2>{tab(top30)}</section>
 <section><h2>Top 20 — grandes contas</h2>{tab(gc[:20], 'nota_gc')}</section>
+<section><h2>Painel interativo</h2><p>Filtros, pipeline comercial e acompanhamento das visitas: <a href="painel_comercial.html">painel_comercial.html</a>.
+Fichas das 15 contas: <a href="fichas/README.md">fichas/</a>.</p></section>
 <section><h2>Como ler</h2><p>Despesas e oportunidades são hipóteses por segmento até o diagnóstico com faturas, notas e contratos.
 Economia potencial ≠ economia realizada: as planilhas só calculam valores quando o gasto real é preenchido. Remuneração usa os planos publicados
 no site (15/25/30% da economia realizada), parametrizáveis em <code>ranking_oportunidades.xlsx</code>.</p></section>
@@ -443,16 +491,24 @@ def run(db, out):
     empresas = carregar(db)
     pres, gc = selecionar(empresas)
     top30 = pres[:30]
-    visitas = escolher_visitas(top30)
+    visitas = Q.reclassificar(top30)[1] if top30 else []
     c = sqlite3.connect(db)
     metricas = dict(estabelecimentos=c.execute('SELECT COUNT(*) FROM est').fetchone()[0], empresas=len(empresas),
-                    presencial=len(pres), grandes=len(gc), visitas=len(visitas), gerado=HOJE, gasto_api_brl=0)
+                    presencial=len(pres), grandes=len(gc), visitas=len(visitas), gerado=HOJE, gasto_api_brl=0,
+                    validadas=sum(1 for e in top30 if e['q']['validacao']['situacao'] == 'ATIVA'),
+                    benchmark=len(B.ITENS), benchmark_por_classe={c: sum(1 for i in B.ITENS if i['classificacao'] == c)
+                                                                    for c in sorted({i['classificacao'] for i in B.ITENS})},
+                    hipoteses_servico=len(B.HIPOTESES), fornecedores=len(B.FORNECEDORES))
     xlsx_presencial(out / 'prospeccao_presencial.xlsx', pres, top30, visitas)
     xlsx_grandes(out / 'grandes_contas.xlsx', gc)
     xlsx_alternativas(out / 'alternativas_economia.xlsx')
     xlsx_ranking(out / 'ranking_oportunidades.xlsx', pres, gc)
     roteiro_md(out / 'roteiro_visitas.md', visitas, top30)
     dashboard(out / 'dashboard_comercial.html', empresas, pres, top30, visitas, gc, metricas)
+    nomes = FICHAS.gerar(out / 'fichas', visitas)
+    ordem = sorted(top30, key=lambda e: e['q']['posicao'])
+    PAINEL.gerar(out / 'painel_comercial.html', ordem, visitas, nomes, HOJE)
+    metricas['fichas'] = len(nomes)
     (out / 'metricas.json').write_text(json.dumps(metricas, ensure_ascii=False, indent=1), encoding='utf-8')
     return metricas, pres, gc, visitas
 

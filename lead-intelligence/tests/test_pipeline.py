@@ -5,7 +5,8 @@ from pathlib import Path
 import openpyxl
 import pytest
 
-from pipeline import rfb_extract, build, ranking
+from pipeline import rfb_extract, build, ranking, benchmark, contrato, qualify, painel, validacao_top30
+import core
 
 
 def est_row(basico, ordem, matriz, fantasia, cnae, bairro, cep, uf='DF', mun='9701', sit='02', email=''):
@@ -105,8 +106,13 @@ def test_build_gera_entregaveis(base):
     assert pres[0]['site'] == 'superum.com.br' and pres[0]['un_local'] == 2
     assert json.loads((out / 'metricas.json').read_text())['gasto_api_brl'] == 0
     wb = openpyxl.load_workbook(out / 'prospeccao_presencial.xlsx')
-    assert wb.sheetnames == ['100 empresas', 'Top 30', '15 visitas']
+    assert wb.sheetnames == ['100 empresas', 'Top 30', '15 visitas', 'Validação top 30', 'Reclassificação R-h']
     assert '<script' not in (out / 'dashboard_comercial.html').read_text()
+    # empresas sem validação pública ficam "a confirmar", nunca com dados inventados
+    assert all(e['q']['validacao']['situacao'] == 'não verificada' for e in pres[:30])
+    assert len(list((out / 'fichas').glob('0*.md'))) == len(vis) == m['fichas']
+    assert (out / 'painel_comercial.html').exists()
+    assert 'Fornecedores' in openpyxl.load_workbook(out / 'alternativas_economia.xlsx').sheetnames
 
 
 def test_capital_atipico_nao_infla_nota():
@@ -119,3 +125,51 @@ def test_visitas_ate_cinco_por_dia():
     es = [dict(basico=str(i), dia=1 + i % 4, regiao='X', nota=90 - i) for i in range(30)]
     vis = build.escolher_visitas(es)
     assert len(vis) == 15 and all(sum(1 for v in vis if v['dia'] == d) <= 5 for d in (1, 2, 3, 4))
+
+
+def test_benchmark_50_comparacoes_com_fonte():
+    assert len(benchmark.ITENS) == 50
+    for it in benchmark.ITENS:
+        assert it['fontes'].startswith('https://'), it['atual']
+        assert it['tipo'] in ('canal', 'marca', 'tecnologia') and it['frente'] in contrato.FRENTES
+        # equivalência comprovada só quando é o mesmo item/especificação normatizada, nunca troca de tecnologia
+        if it['classificacao'] == benchmark.EQ_COMPROVADA:
+            assert it['tipo'] in ('canal', 'marca')
+        for a, b in (('atual_min', 'atual_max'), ('alt_min', 'alt_max')):
+            assert (it[a] is None) == (it[b] is None) and (it[a] is None or it[a] <= it[b])
+
+
+def test_aderencia_contratual():
+    assert {contrato.aderencia_item(it)['nivel'] for it in benchmark.ITENS} <= {'Alta', 'Média', 'Baixa'}
+    for h in benchmark.HIPOTESES:
+        assert contrato.aderencia_hipotese(h)['nivel'] in ('Alta', 'Média', 'Baixa')
+    assert contrato.FRENTES['servico_sem_doc'][0] == 'Baixa'
+
+
+def _e(cnpj, nota, fech, fin, capital=1e6, dia=1, un_brasil=3, tel=''):
+    return dict(cnpj=cnpj, nota=nota, capital=capital, dia=dia, un_brasil=un_brasil, telefone=tel or cnpj, razao=cnpj, fantasia='',
+                comp=dict(fechamento=fech, financeiro=fin, recorrencia=1.0, acessibilidade=1.0))
+
+
+def test_reclassificacao_prioriza_decisao_local_e_exclui_risco():
+    local, externo, cascol = '08616988000120', '00447821000170', '00306597000105'  # Superbom, Drogaria Rosário, Cascol
+    es = [_e(externo, 95, 0.9, 1.0), _e(local, 80, 0.9, 0.9), _e(cascol, 99, 1.0, 1.0)]
+    ordem, sel = qualify.reclassificar(es, n=3)
+    assert ordem[0]['cnpj'] == local                     # decisão local vence nota maior com decisão fora do DF
+    assert cascol not in {e['cnpj'] for e in sel}        # risco reputacional fica fora do roteiro
+    assert ordem[0]['q']['horas'] < next(e for e in ordem if e['cnpj'] == externo)['q']['horas']
+    assert max(e['q']['indice'] for e in ordem) == 100
+
+
+def test_reclassificacao_um_por_grupo_e_cinco_por_dia():
+    es = [_e(f'{i:014d}', 90 - i, 0.9, 0.9, dia=1, tel='6100000000' if i < 2 else '') for i in range(8)]
+    _, sel = qualify.reclassificar(es, n=15)
+    assert len(sel) == 5                                  # dia único: no máximo 5
+    assert sum(1 for e in sel if e['telefone'] == '6100000000') == 1
+
+
+def test_painel_usa_etapas_do_core_e_validacao_sem_pessoas():
+    assert painel.STAGES == core.STAGES
+    assert len(validacao_top30.V) == 30
+    for v in validacao_top30.V.values():
+        assert v['controle'] in validacao_top30.AUTONOMIA and 'cadastro' in v['contato']

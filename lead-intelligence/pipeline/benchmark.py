@@ -146,3 +146,15 @@ HIPOTESES = [
 
 # Condições publicadas em automine.com.br (planos Bronze/Prata/Ouro): % da economia realizada.
 COMISSAO = {'Bronze': 0.15, 'Prata': 0.25, 'Ouro': 0.30}
+
+# Aplicação mínima do tipo e da frente contratual aos 10 pares originais; os 40 novos vêm de benchmark_ext.
+_TIPO = {'Iluminação': ('tecnologia', 'energia'), 'Software — produtividade': ('marca', 'software'),
+         'Energia — nobreak': ('marca', 'capex')}
+for _it in ITENS:
+    _t, _f = _TIPO.get(_it['categoria'], ('marca', 'capex' if _it['categoria'].startswith(('CFTV', 'Rede')) else 'compras'))
+    _it.setdefault('tipo', _t)
+    _it.setdefault('frente', _f)
+
+from .benchmark_ext import FORNECEDORES, ITENS_EXT  # noqa: E402
+
+ITENS = ITENS + ITENS_EXT

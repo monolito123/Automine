@@ -1,0 +1,8 @@
+# Piloto exploratório
+20 candidatos em 5 segmentos, quatro de cada. Pesquisa intencional e não aleatória em resultados de sites institucionais (25/11/2026), sem validação de CNPJ, licenciamento individual ou entrevistas. Todas as hipóteses de dor estão no nível 0. Observações de processo são evidências, não de uma falha. Não há ranking individual confiável: capacidade de pagamento, dor, decisor e recorrência ainda desconhecidos.
+
+Ordem proposta para entrevistas (não ranking quantitativo de mercado): 1. Oficinas: orçamentos e status de reparos, cluster Asa Norte e Taguatinga. 2. Móveis planejados: ciclos de orçamento e projeto, Asa Norte/SIA/Guará. 3. Manutenção: ordens de serviço, orçamentos e contratos, SIA. 4. Imobiliárias: distribuição e acompanhamento de contatos, cuidado com CRMs existentes. 5. Odontologia: agendamento administrativo, complexidade de privacidade maior. Não representa o potencial de todos os segmentos ou RAs do DF.
+
+Primeira tese SaaS: módulo de acompanhamento de orçamentos com registro, status, lembrete para equipe e indicadores. Validar existência de processo, quantidade mensal, perda e disposição a pagar em entrevistas. Alternativas: manutenção recorrente, integração CRM, agendamento administrativo. Não afirmar concorrência ou TAM sem pesquisa adicional.
+
+Hipóteses de oferta (não preços de mercado): implantação R$500–1.500 para piloto restrito; recorrência R$150–500/mês se custo e valor validarem. Sem promessas de conversão. Meta de entrevistas: 4 por segmento, 20 no total. Cenários meramente ilustrativos: 1 cliente a R$150 = R$150 MRR; 3 a R$300 = R$900; 5 a R$500 = R$2.500; não incluem custos, CAC ou churn.

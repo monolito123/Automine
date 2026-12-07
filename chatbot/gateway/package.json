@@ -1,0 +1,26 @@
+{
+  "name": "automine-whatsapp-gateway",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Gateway WhatsApp da Automine: conecta um número como aparelho vinculado (Baileys) e o liga ao robô no Cloudflare Worker por WebSocket de saída — roda num celular com Termux ou num PC, sem servidor.",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "parear": "node src/index.js --parear",
+    "status": "node src/status.js",
+    "restaurar": "node src/restaurar.js",
+    "rodar": "sh scripts/rodar.sh",
+    "check": "node --check src/index.js && node --check src/bridge.js && node --check src/lib.js && node --check src/store.js && node --check src/text.js && node --check src/config.js && node --check src/status.js && node --check src/restaurar.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.12"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.0.0",
+    "pino": "9.14.0",
+    "qrcode": "1.5.4",
+    "ws": "8.23.1"
+  }
+}

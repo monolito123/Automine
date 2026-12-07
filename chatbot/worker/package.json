@@ -1,0 +1,31 @@
+{
+  "name": "automine-bot-worker",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Robô de WhatsApp da Automine num Cloudflare Worker + Durable Object (plano gratuito, sem servidor)",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit && vitest run",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "simulate": "tsx --no-warnings scripts/simulate.ts",
+    "contrato:pagina": "tsx scripts/build-contract-page.ts",
+    "gen:trust": "node scripts/gen-trust.mjs",
+    "trust:atualizar": "tsx scripts/fetch-trust-roots.ts",
+    "pfx": "node scripts/pfx-to-secrets.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261202.1",
+    "@types/node": "22.20.7",
+    "node-forge": "1.4.4",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.0"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

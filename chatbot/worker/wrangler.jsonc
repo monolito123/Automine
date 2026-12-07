@@ -1,0 +1,51 @@
+// Robô da Automine no Cloudflare Workers — plano gratuito, sem servidor alugado.
+// Implantação passo a passo: docs/IMPLANTACAO.md. Segredos NUNCA vão neste arquivo (ele fica no Git):
+//   npx wrangler secret put GATEWAY_TOKEN      (openssl rand -hex 24)
+//   npx wrangler secret put STORAGE_KEY        (openssl rand -base64 32 — guarde num cofre de senhas)
+//   npx wrangler secret put ADMIN_NUMBERS      (5511999999999,5511888888888)
+//   npx wrangler secret put HEALTHCHECK_URL    (opcional, https://hc-ping.com/...)
+//   npx wrangler secret put SIGNING_KEY_PEM / SIGNING_CERT_PEM  (opcional: npm run pfx -- certificado.pfx)
+//   npx wrangler secret put LLM_PROVIDER_KEY   (opcional: Kimi, DeepSeek… — veja docs/CUSTOS.md)
+//   npx wrangler secret put BRAVE_SEARCH_KEY   (opcional: /pesquisar da equipe — veja docs/CUSTOS.md)
+// Dados da Automine (COMPANY_*): secret put ou "Variáveis" no painel da Cloudflare ("keep_vars" preserva no deploy).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "automine-bot",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": true,
+  "keep_vars": true,
+  "upload_source_maps": true,
+
+  // Um Durable Object com SQLite (o único tipo disponível no plano gratuito): banco, documentos cifrados e a
+  // conexão WebSocket com o gateway do WhatsApp.
+  "durable_objects": {
+    "bindings": [{ "name": "BOT", "class_name": "AutomineBot" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AutomineBot"] }],
+
+  // Workers AI: leitura dos documentos difíceis e conversa (cota gratuita diária). Modelo em LLM_MODEL.
+  "ai": { "binding": "AI" },
+
+  // Rede de segurança: a cada 30 min confere se o alarme do robô está marcado.
+  "triggers": { "crons": ["*/30 * * * *"] },
+
+  // Logs no painel (Workers Logs) e em `npx wrangler tail`.
+  "observability": { "enabled": true },
+
+  // Ajustes sem segredo nem dado pessoal. Os padrões estão em src/config.ts; a lista completa em docs/IMPLANTACAO.md.
+  "vars": {
+    "APP_ENV": "producao",
+    "LLM_ENABLED": "1",
+    "LLM_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+    "LLM_CHAT": "1",
+    "MARKET_DATA": "1",
+    "SIGNATURE_POLICY": "review",
+    "ADMIN_DIGEST_HOURS": "9,18",
+    "DAILY_JOBS_HOUR": "8",
+    "HUMAN_PAUSE_MINUTES": "120",
+    "ADMIN_FORWARD_DOCS": "revisar",
+    "ANALYSIS_DEBOUNCE_SECONDS": "40",
+    "MAX_DOC_MB": "25"
+  }
+}

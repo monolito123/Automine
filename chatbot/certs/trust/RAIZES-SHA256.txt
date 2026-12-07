@@ -1,0 +1,9 @@
+# Impressões digitais SHA-256 das raízes (confira com as publicadas pelo ITI)
+
+6e0bff069a26994c15de2c4888cc54af84882e5495b7fbf66be9ccffec7489f6  Autoridade Certificadora Raiz Brasileira v10  (até 2032-07-01)
+1406710058180fa4081aab3f246f1702429c552a11fa3143b84c88cb3ab8e5e7  Autoridade Certificadora Raiz Brasileira v11  (até 2032-07-01)
+d8478e37ce19c690cf657381e68fe600e4e1a042536830f06847e03e554c4b01  Autoridade Certificadora Raiz Brasileira v12  (até 2037-10-22)
+caa53fc6091c6951887c976e378f6ef89aa6377c55d97b6475422b71ed7e9b17  Autoridade Certificadora Raiz Brasileira v5  (até 2029-03-02)
+3bdb9b509352f1d3d71c2bf64d9a38a4e6cebda27809d77f7ac476cbde6e314a  Autoridade Certificadora Raiz Brasileira v6  (até 2038-12-28)
+5657e70580eb678983f3ed7dfce091d84cae6549389a47fccda8d0e4dc2cf576  Autoridade Certificadora Raiz Brasileira v7  (até 2038-12-28)
+163bd003bc0df2beab88174b6d5b450b6e1dc973a64b2dc2a33218544f49ef4e  Autoridade Certificadora Raiz do Governo Federal do Brasil v1  (até 2033-06-10)

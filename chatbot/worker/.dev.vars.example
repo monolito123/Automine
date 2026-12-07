@@ -1,0 +1,16 @@
+# Segredos para rodar o Worker no seu computador com `npx wrangler dev`.
+# Copie para .dev.vars (que nunca vai para o Git) e troque os valores. Em produção, cada um vai com
+# `npx wrangler secret put NOME`; a lista completa está em docs/IMPLANTACAO.md.
+
+# Senha do gateway (pelo menos 24 caracteres: openssl rand -hex 24). No .env do gateway, use
+# BOT_URL=http://127.0.0.1:8787 e este mesmo valor.
+GATEWAY_TOKEN=troque-por-uma-senha-de-teste-com-48-caracteres-hex
+
+# Números que recebem os avisos e podem usar os comandos /status, /clientes... (DDI + DDD + número).
+ADMIN_NUMBERS=5511999999999
+
+# Chave dos documentos cifrados (openssl rand -base64 32). Vazia: o robô gera uma e guarda no próprio banco.
+STORAGE_KEY=
+
+# Workers AI chama a Cloudflare de verdade mesmo no `wrangler dev` (conta na cota do dia). 0 = só leitura local.
+LLM_ENABLED=0

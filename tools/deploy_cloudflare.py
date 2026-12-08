@@ -29,7 +29,7 @@ import urllib.request
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DIST = ROOT / "dist"
+DIST = ROOT / "site"
 API = "https://api.cloudflare.com/client/v4"
 WORKER_NAME = "automine"
 ZONE_NAME = "automine.com.br"
@@ -45,6 +45,7 @@ TYPES = {
     ".jpg": "image/jpeg",
     ".woff2": "font/woff2",
     ".txt": "text/plain; charset=utf-8",
+    ".csv": "text/csv; charset=utf-8",
     ".xml": "application/xml; charset=utf-8",
     ".webmanifest": "application/manifest+json; charset=utf-8",
 }
@@ -85,7 +86,7 @@ export default {{
     try {{
       let path = decodeURIComponent(url.pathname);
       if (path.endsWith("/")) path += "index.html";
-      file = FILES[path];
+      file = FILES[path] || FILES[path + ".html"];
     }} catch {{
       file = undefined;
     }}
@@ -159,8 +160,7 @@ def multipart(parts: list[tuple[str, str, bytes]]) -> tuple[bytes, str]:
 
 
 def main() -> int:
-    subprocess.run(["sh", str(ROOT / "tools" / "build.sh")], check=True)
-    files = sorted(p for p in DIST.rglob("*") if p.is_file())
+    files = sorted(p for p in DIST.rglob("*") if p.is_file() and not p.name.startswith("_"))
 
     st, zones = api("GET", f"/zones?name={ZONE_NAME}")
     if st != 200 or not zones.get("result"):

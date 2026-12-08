@@ -1,0 +1,29 @@
+# Cloudflare Pages: só a pasta site/ é publicada; functions/ vira a API (/api/*).
+name = "automine"
+pages_build_output_dir = "site"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "automine-leads"
+database_id = "121259a8-7377-44ab-9c63-61365888bcf8"
+migrations_dir = "migrations"
+
+# Produção: captura e analytics desligados até a aprovação do lançamento.
+[vars]
+CAPTURE_ENABLED = "0"
+ANALYTICS_ENABLED = "1"
+ALLOWED_ORIGINS = "https://automine.com.br"
+REQUIRE_TURNSTILE = "1"
+
+[env.preview.vars]
+CAPTURE_ENABLED = "1"
+ANALYTICS_ENABLED = "1"
+ALLOWED_ORIGINS = "https://automine.pages.dev"
+REQUIRE_TURNSTILE = "1"
+
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "automine-leads"
+database_id = "121259a8-7377-44ab-9c63-61365888bcf8"
+migrations_dir = "migrations"

@@ -1,0 +1,4 @@
+# O Cloudflare Pages já serve /pagina para pagina.html (e redireciona /pagina.html → /pagina).
+/inicio         /                     301
+/simuladores    /ferramentas          301
+/especialidades /#solucoes            302

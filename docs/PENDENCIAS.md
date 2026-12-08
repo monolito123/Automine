@@ -24,3 +24,8 @@ Publicar uma versão anterior: `git checkout <commit> && python3 tools/deploy_cl
 - Captura direta pronta, desligada (`CAPTURE_ENABLED=0`). Para ligar após a política definitiva: `capture:true` em `site/config.js` e variável `CAPTURE_ENABLED=1` (repositório: Settings → Variables).
 - Deploy automático: `.github/workflows/deploy.yml` publica a cada push na `main`. Requer o segredo `CLOUDFLARE_API_TOKEN` no ambiente `producao` do GitHub (Workers Scripts: Edit; Zone: Read).
 - `automine-bot`: Worker de 05/12 (não criado nesta sessão), cron a cada 30 min, Durable Object `AutomineBot`, Workers AI e token de gateway; sem rota no domínio. Mantido intacto.
+
+## Inteligência comercial (ICPs)
+- `interno/inteligencia-comercial/index.html`: ferramenta offline (não publicada) para registrar visitas e comparar odontologia, transporte e advocacia. Dados ficam só no aparelho; exporte JSON/CSV e não suba exportações (repositório público).
+- Links de teste por segmento: `?seg=odonto|transporte|advocacia` + UTM. Eventos: coluna `segmento`; leads: `json_extract(dados,'$.segmento')`.
+  Consulta: `select segmento, evento, count(*) from eventos where segmento is not null group by 1,2`.

@@ -2,7 +2,7 @@
 import { json, origemPermitida, lerJson, excedeuLimite, dispositivo, ambiente, curto } from '../_lib/comum.js';
 
 const LIMITS = { nome: 120, empresa: 160, frente: 100, assunto: 1800, segmento: 100, papel: 100, momento: 100, email: 254,
-  origem: 180, campanha: 180, midia: 180, conteudo: 180, termo: 180, simulacao: 1800, site: 120, pagina: 180, variante: 40 };
+  origem: 180, campanha: 180, midia: 180, conteudo: 180, termo: 180, simulacao: 1800, site: 120, pagina: 180, variante: 40, segmento: 40 };
 const ALLOWED = {
   frente: ['', 'Fornecedores, estoque ou frete', 'Cartões e repasses', 'Energia, telecom e outros serviços', 'Tributos e contribuições', 'Seguros e bancos', 'Créditos e precatórios', 'A definir na conversa'],
   papel: ['', 'Decido sobre a contratação', 'Conduzo a avaliação', 'Encaminho ao responsável'],

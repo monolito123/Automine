@@ -84,7 +84,7 @@ if (config.capture === true && document.querySelector('meta[name=automine-captur
       const query=new URL(document.baseURI).searchParams;
       const data=Object.fromEntries(new FormData(form));
       const c=window.automineMedicao?window.automineMedicao.campanha():{origem:query.get('utm_source')||'direto',midia:query.get('utm_medium')||'',campanha:query.get('utm_campaign')||'',conteudo:'',termo:''};
-      Object.assign(data,{email:email.value,origem:c.origem.slice(0,180),midia:c.midia.slice(0,180),campanha:c.campanha.slice(0,180),conteudo:c.conteudo.slice(0,180),termo:c.termo.slice(0,180),pagina:location.pathname.slice(0,180),variante:(window.AUTOMINE_VARIANTE||'controle').slice(0,40)});
+      Object.assign(data,{email:email.value,origem:c.origem.slice(0,180),midia:c.midia.slice(0,180),campanha:c.campanha.slice(0,180),conteudo:c.conteudo.slice(0,180),termo:c.termo.slice(0,180),segmento:(c.segmento||'').slice(0,40),pagina:location.pathname.slice(0,180),variante:(window.AUTOMINE_VARIANTE||'controle').slice(0,40)});
       if(turnstileBox){data.turnstile=window.turnstile.getResponse(turnstileBox)||'';if(!data.turnstile){result.textContent='Conclua a verificação de segurança e tente novamente.';return;}}
       track('lead_submit');
       token=token||crypto.randomUUID();const requestId=token;

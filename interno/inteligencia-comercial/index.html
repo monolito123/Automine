@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Automine · Inteligência comercial (interno)</title>
+<style>
+:root{--forest:#15382d;--ink:#182721;--paper:#faf8f1;--sage:#e9ede2;--gold:#b99450;--line:#bfc8ba;--muted:#4f5f55}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Manrope,Arial,sans-serif}
+header{background:var(--forest);color:#fff;padding:12px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+header h1{font-size:17px;margin:0}nav button{background:transparent;color:#fff;border:1px solid #fff6;border-radius:3px;padding:8px 12px;font:600 14px inherit;cursor:pointer}
+nav button[aria-pressed=true]{background:#fff;color:var(--forest)}
+main{max-width:1100px;margin:auto;padding:16px}section[hidden]{display:none}
+fieldset{border:1px solid var(--line);border-radius:4px;margin:0 0 14px;padding:12px;background:#fffdf6}legend{font-weight:700;color:var(--forest);padding:0 6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 14px}
+label{display:block;font-size:13px;font-weight:700;color:var(--muted)}
+input,select,textarea{width:100%;min-height:44px;margin-top:3px;padding:8px 10px;border:1px solid var(--line);border-radius:3px;font:15px inherit;background:#fff;color:var(--ink)}
+textarea{min-height:70px}.full{grid-column:1/-1}
+.btn{min-height:44px;padding:10px 18px;border:1px solid var(--forest);border-radius:3px;background:var(--forest);color:#fff;font:600 15px inherit;cursor:pointer}
+.btn.sec{background:#fff;color:var(--forest)}.bar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+table{width:100%;border-collapse:collapse;background:#fffdf6;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}
+th{background:var(--sage)}td.n{text-align:right;font-variant-numeric:tabular-nums}
+.note{color:var(--muted);font-size:13px}.warn{background:#fff4d6;border:1px solid var(--gold);padding:8px 10px;border-radius:3px}
+.chk{display:flex;flex-wrap:wrap;gap:6px 14px}.chk label{font-weight:500;display:flex;gap:6px;align-items:center}.chk input{width:auto;min-height:auto}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+</style>
+</head>
+<body>
+<header><h1>Automine · Inteligência comercial <small>(uso interno)</small></h1>
+<nav aria-label="Seções"><button data-tab="registro" aria-pressed="true">Registrar visita</button> <button data-tab="lista" aria-pressed="false">Registros</button> <button data-tab="painel" aria-pressed="false">Painel ICP</button> <button data-tab="dados" aria-pressed="false">Dados</button></nav></header>
+<main>
+<p class="warn">Os registros ficam só neste aparelho (armazenamento do navegador). Exporte ao fim do dia. Não suba exportações no repositório: ele é público.</p>
+
+<section id="registro">
+<form id="f" autocomplete="off">
+<input type="hidden" name="id">
+<fieldset><legend>Empresa e ICP</legend><div class="grid">
+<label>Hipótese de ICP *<select name="icp" required><option value="">Selecione</option><option value="odonto">Clínica odontológica (3–10 cadeiras)</option><option value="transporte">Transportadora (10–50 veículos)</option><option value="advocacia">Escritório de advocacia (10–50 colaboradores)</option></select></label>
+<label>Empresa *<input name="empresa" required maxlength="160"></label>
+<label>Cidade / bairro<input name="local" maxlength="120"></label>
+<label>Data da visita *<input name="data" type="date" required></label>
+<label>Porte medido (cadeiras, veículos ou colaboradores)<input name="porte" type="number" min="0" step="1" inputmode="numeric"></label>
+<label>Dentro da faixa da hipótese?<select name="na_faixa"><option value="">Não verificado</option><option>Sim</option><option>Não</option></select></label>
+<label>Faturamento mensal estimado (R$)<input name="faturamento" type="number" min="0" step="1000" inputmode="numeric"></label>
+<label>Responsável pelo registro<input name="vendedor" maxlength="60"></label>
+</div></fieldset>
+
+<fieldset><legend>Pessoas</legend><div class="grid">
+<label>Decisor financeiro (cargo)<input name="decisor_cargo" maxlength="80" placeholder="Ex.: sócio, gerente financeiro"></label>
+<label>Acesso ao decisor<select name="acesso_decisor"><option value="">—</option><option value="3">Falei com o decisor</option><option value="2">Contato agendado</option><option value="1">Só com intermediário</option><option value="0">Sem acesso</option></select></label>
+<label>Usuário operacional (cargo)<input name="usuario_cargo" maxlength="80" placeholder="Ex.: recepção, compras, frota"></label>
+<label>Contato autorizado para retorno<input name="contato" maxlength="120" placeholder="Só com consentimento"></label>
+</div></fieldset>
+
+<fieldset><legend>Momento e frequência</legend><div class="grid">
+<label>Momento de compra<select name="momento"><option value="">—</option><option value="3">Renovação/contrato vencendo em até 90 dias</option><option value="2">Divergência ou custo em análise</option><option value="1">Revisão planejada</option><option value="0">Sem gatilho atual</option></select></label>
+<label>Frequência de compra/renegociação das despesas<select name="frequencia"><option value="">—</option><option value="3">Mensal ou contínua</option><option value="2">Trimestral/semestral</option><option value="1">Anual</option><option value="0">Rara</option></select></label>
+</div></fieldset>
+
+<fieldset><legend>Despesas recorrentes e fornecedores</legend>
+<div class="chk" id="despesas"></div>
+<div class="grid" style="margin-top:10px">
+<label>Despesa recorrente mensal analisável (R$)<input name="despesa_mensal" type="number" min="0" step="100" inputmode="numeric"></label>
+<label class="full">Fornecedores atuais (nomes ou categorias)<textarea name="fornecedores" maxlength="600"></textarea></label>
+</div></fieldset>
+
+<fieldset><legend>Cotação e negociação</legend><div class="grid">
+<label>Quem cota hoje<input name="quem_cota" maxlength="80"></label>
+<label>Como cota<select name="processo_cotacao"><option value="">—</option><option>Não cota (renova automático)</option><option>Cotação informal</option><option>Três orçamentos</option><option>Processo formal/plataforma</option></select></label>
+<label>Última renegociação<select name="ultima_negociacao"><option value="">—</option><option>Menos de 6 meses</option><option>6 a 12 meses</option><option>Mais de 12 meses</option><option>Nunca</option></select></label>
+<label class="full">Observações do processo<textarea name="obs_processo" maxlength="800"></textarea></label>
+</div></fieldset>
+
+<fieldset><legend>Dores e objeções</legend>
+<p class="note">Dores citadas</p><div class="chk" id="dores"></div>
+<p class="note">Objeções</p><div class="chk" id="objecoes"></div>
+<div class="grid" style="margin-top:10px"><label class="full">Frase literal do entrevistado (sem dados pessoais)<textarea name="citacao" maxlength="600"></textarea></label></div>
+</fieldset>
+
+<fieldset><legend>Potencial</legend><div class="grid">
+<label>Economia mensal estimada (R$)<input name="economia_mensal" type="number" min="0" step="100" inputmode="numeric"></label>
+<label>Base da estimativa<select name="base_estimativa"><option value="">—</option><option>Documento analisado</option><option>Valor informado pelo cliente</option><option>Hipótese do vendedor</option></select></label>
+<label>Comissão considerada (%)<input name="comissao_pct" type="number" min="0" max="100" step="0.5" inputmode="decimal"></label>
+<label>Meses de apuração<input name="meses" type="number" min="1" max="60" step="1" value="12" inputmode="numeric"></label>
+</div><p class="note" id="calc"></p></fieldset>
+
+<fieldset><legend>Funil</legend><div class="grid">
+<label>Interesse<select name="interesse"><option value="">—</option><option value="0">Nenhum</option><option value="1">Baixo</option><option value="2">Médio</option><option value="3">Alto</option></select></label>
+<label>Etapa<select name="etapa"><option value="visita">Visitada</option><option value="interesse">Interesse declarado</option><option value="documentos">Documentos recebidos</option><option value="proposta">Proposta enviada</option><option value="fechado">Fechado</option><option value="perdido">Perdido</option></select></label>
+<label>Valor da proposta (comissão esperada, R$)<input name="valor_proposta" type="number" min="0" step="100" inputmode="numeric"></label>
+<label>Motivo de perda<input name="motivo_perda" maxlength="160"></label>
+<label>Próximo passo<input name="proximo_passo" maxlength="160"></label>
+<label>Data do próximo passo<input name="data_proximo" type="date"></label>
+</div></fieldset>
+<div class="bar"><button class="btn" type="submit">Salvar registro</button><button class="btn sec" type="reset">Limpar</button><span id="msg" role="status" class="note"></span></div>
+</form>
+</section>
+
+<section id="lista" hidden><div class="bar"><label style="max-width:260px">Filtrar ICP<select id="filtro"><option value="">Todos</option></select></label></div><div style="overflow-x:auto"><table id="tab"></table></div></section>
+
+<section id="painel" hidden>
+<p class="note">Comparação descritiva. Nenhum ICP é declarado vencedor: com menos de 5 empresas por ICP, os indicadores aparecem como amostra insuficiente. Valores monetários usam apenas os registros preenchidos.</p>
+<div style="overflow-x:auto"><table id="comp"></table></div>
+<h3>Dores e objeções mais citadas</h3><div style="overflow-x:auto"><table id="freq"></table></div>
+</section>
+
+<section id="dados" hidden>
+<div class="bar"><button class="btn" id="exp-json">Exportar JSON</button><button class="btn sec" id="exp-csv">Exportar CSV</button><label class="btn sec">Importar JSON (mescla)<input type="file" id="imp" accept="application/json" hidden></label><button class="btn sec" id="apagar">Apagar tudo deste aparelho</button></div>
+<p class="note">Para juntar a equipe: cada pessoa exporta o JSON e alguém importa todos no mesmo aparelho. Registros com o mesmo ID ficam com a versão mais recente.</p>
+<h3>Links de teste por segmento</h3>
+<p class="note">Use nos materiais de cada ICP. O site grava o segmento nos eventos e leads (parâmetro <code>seg</code> + UTM).</p>
+<div id="links"></div>
+</section>
+</main>
+<script>
+const ICP={odonto:'Clínica odontológica',transporte:'Transportadora',advocacia:'Advocacia'};
+const DESPESAS=['Energia','Telecom/internet','Aluguel/locação','Combustível','Manutenção','Pneus/peças','Seguros','Tarifas bancárias','Maquininha/cartões','Materiais/insumos','Laboratório/protético','Software/assinaturas','Folha/benefícios','Tributos','Frete terceirizado'];
+const DORES=['Custo subindo sem controle','Falta de tempo para cotar','Não sabe se paga caro','Cobrança divergente','Contrato vencido/renovado sem revisão','Inadimplência/fluxo de caixa','Tributos pagos a maior','Taxas de cartão altas','Dependência de um fornecedor'];
+const OBJ=['Já negociamos bem','Sem tempo','Desconfiança de comissão','Não compartilha documentos','Precisa consultar sócio','Contrato com multa','Fornecedor é parceiro antigo','Não vê valor'];
+const KEY='automine-ic-v1';const $=s=>document.querySelector(s);const f=$('#f');
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch{return[]}};
+const save=r=>localStorage.setItem(KEY,JSON.stringify(r));
+const brl=v=>Number.isFinite(v)?v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0}):'—';
+function boxes(id,name,list){$(id).innerHTML=list.map(x=>`<label><input type="checkbox" name="${name}" value="${x}"> ${x}</label>`).join('')}
+boxes('#despesas','despesas',DESPESAS);boxes('#dores','dores',DORES);boxes('#objecoes','objecoes',OBJ);
+const num=v=>v===''||v==null?null:Number(v);
+function calc(){const e=num(f.economia_mensal.value),c=num(f.comissao_pct.value),m=num(f.meses.value)||12;$('#calc').textContent=e!=null&&c!=null?`Economia no período: ${brl(e*m)} · comissão potencial: ${brl(e*m*c/100)} (estimativa, não resultado).`:''}
+f.addEventListener('input',calc);
+f.addEventListener('submit',ev=>{ev.preventDefault();const d=Object.fromEntries(new FormData(f));for(const k of['despesas','dores','objecoes'])d[k]=[...f.querySelectorAll(`[name=${k}]:checked`)].map(x=>x.value);
+ d.id=d.id||crypto.randomUUID();d.atualizado=new Date().toISOString();const r=load().filter(x=>x.id!==d.id);r.push(d);save(r);f.reset();f.id.value='';f.data.valueAsDate=new Date();$('#msg').textContent='Registro salvo ('+r.length+' no aparelho).';render()});
+f.addEventListener('reset',()=>setTimeout(()=>{f.id.value='';f.data.valueAsDate=new Date();calc()}));
+function edit(id){const d=load().find(x=>x.id===id);if(!d)return;f.reset();for(const[k,v]of Object.entries(d)){if(Array.isArray(v))f.querySelectorAll(`[name=${k}]`).forEach(x=>x.checked=v.includes(x.value));else if(f.elements[k])f.elements[k].value=v}calc();tab('registro')}
+const ETAPAS=['visita','interesse','documentos','proposta','fechado'];
+const reach=(r,e)=>r.etapa!=='perdido'?ETAPAS.indexOf(r.etapa)>=ETAPAS.indexOf(e):false;
+const avg=a=>{const v=a.filter(x=>x!=null&&!Number.isNaN(x));return v.length?v.reduce((s,x)=>s+x,0)/v.length:null};
+const sum=a=>a.filter(x=>x!=null).reduce((s,x)=>s+x,0);
+const pct=(a,b)=>b?Math.round(100*a/b)+'%':'—';
+function render(){const all=load();
+ const fl=$('#filtro').value;const rows=all.filter(r=>!fl||r.icp===fl).sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+ $('#tab').innerHTML='<tr><th>Data</th><th>ICP</th><th>Empresa</th><th>Etapa</th><th>Interesse</th><th>Economia/mês</th><th>Próximo passo</th><th></th></tr>'+rows.map(r=>`<tr><td>${r.data||''}</td><td>${ICP[r.icp]||''}</td><td>${esc(r.empresa)}</td><td>${r.etapa}</td><td>${['Nenhum','Baixo','Médio','Alto'][r.interesse]||'—'}</td><td class="n">${brl(num(r.economia_mensal))}</td><td>${esc(r.proximo_passo||'')} ${r.data_proximo||''}</td><td><button class="btn sec" onclick="edit('${r.id}')">Editar</button></td></tr>`).join('');
+ const M=[['Empresas registradas',g=>g.length],['Dentro da faixa do porte',g=>pct(g.filter(r=>r.na_faixa==='Sim').length,g.filter(r=>r.na_faixa).length)],
+ ['DEMANDA',null],['Com dor declarada',g=>pct(g.filter(r=>r.dores&&r.dores.length).length,g.length)],['Interesse médio/alto',g=>pct(g.filter(r=>r.interesse>=2).length,g.filter(r=>r.interesse!=='').length)],['Gatilho de compra ativo (até 90 dias ou divergência)',g=>pct(g.filter(r=>r.momento>=2).length,g.filter(r=>r.momento!=='').length)],
+ ['POTENCIAL FINANCEIRO',null],['Despesa recorrente média/mês',g=>brl(avg(g.map(r=>num(r.despesa_mensal))))],['Economia estimada média/mês',g=>brl(avg(g.map(r=>num(r.economia_mensal))))],['Comissão potencial média (período informado)',g=>brl(avg(g.map(r=>{const e=num(r.economia_mensal),c=num(r.comissao_pct);return e!=null&&c!=null?e*(num(r.meses)||12)*c/100:null})))],['Estimativas baseadas em documento',g=>pct(g.filter(r=>r.base_estimativa==='Documento analisado').length,g.filter(r=>r.base_estimativa).length)],
+ ['FACILIDADE DE AQUISIÇÃO',null],['Acesso direto ao decisor',g=>pct(g.filter(r=>r.acesso_decisor>=2).length,g.filter(r=>r.acesso_decisor!=='').length)],['Objeções médias por empresa',g=>{const v=avg(g.map(r=>(r.objecoes||[]).length));return v==null?'—':v.toFixed(1)}],['Não cota ou cota informalmente',g=>pct(g.filter(r=>/Não cota|informal/.test(r.processo_cotacao||'')).length,g.filter(r=>r.processo_cotacao).length)],
+ ['RECORRÊNCIA',null],['Despesas recorrentes citadas (média)',g=>{const v=avg(g.map(r=>(r.despesas||[]).length));return v==null?'—':v.toFixed(1)}],['Compra/renegociação mensal ou trimestral',g=>pct(g.filter(r=>r.frequencia>=2).length,g.filter(r=>r.frequencia!=='').length)],['Sem renegociar há mais de 12 meses',g=>pct(g.filter(r=>/Mais de 12|Nunca/.test(r.ultima_negociacao||'')).length,g.filter(r=>r.ultima_negociacao).length)],
+ ['FUNIL',null],['→ Interesse',g=>pct(g.filter(r=>reach(r,'interesse')).length,g.length)],['→ Documentos',g=>pct(g.filter(r=>reach(r,'documentos')).length,g.length)],['→ Proposta',g=>pct(g.filter(r=>reach(r,'proposta')).length,g.length)],['→ Fechado',g=>pct(g.filter(r=>r.etapa==='fechado').length,g.length)],['Comissão em propostas (soma)',g=>brl(sum(g.map(r=>num(r.valor_proposta))))]];
+ const G=Object.keys(ICP).map(k=>all.filter(r=>r.icp===k));
+ $('#comp').innerHTML='<tr><th>Indicador</th>'+Object.values(ICP).map((n,i)=>`<th>${n}${G[i].length<5?' <small>(amostra insuficiente: '+G[i].length+')</small>':''}</th>`).join('')+'</tr>'+M.map(([n,fn])=>fn?`<tr><td>${n}</td>${G.map(g=>`<td class="n">${g.length?fn(g):'—'}</td>`).join('')}</tr>`:`<tr><th colspan="4">${n}</th></tr>`).join('');
+ const top=(g,k)=>{const c={};g.forEach(r=>(r[k]||[]).forEach(x=>c[x]=(c[x]||0)+1));return Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([x,n])=>`${x} (${n})`).join('<br>')||'—'};
+ $('#freq').innerHTML='<tr><th></th>'+Object.values(ICP).map(n=>`<th>${n}</th>`).join('')+'</tr>'+[['Dores','dores'],['Objeções','objecoes'],['Despesas','despesas']].map(([n,k])=>`<tr><td>${n}</td>${G.map(g=>`<td>${top(g,k)}</td>`).join('')}</tr>`).join('');
+}
+const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function tab(t){document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==t);document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===t));render()}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
+$('#filtro').innerHTML+=Object.entries(ICP).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');$('#filtro').onchange=render;
+function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+$('#exp-json').onclick=()=>dl('automine-prospeccao-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(load(),null,1),'application/json');
+$('#exp-csv').onclick=()=>{const r=load();const cols=[...new Set(r.flatMap(Object.keys))];dl('automine-prospeccao.csv','﻿'+[cols.join(';'),...r.map(x=>cols.map(c=>'"'+String(Array.isArray(x[c])?x[c].join(', '):x[c]??'').replace(/"/g,'""')+'"').join(';'))].join('\n'),'text/csv')};
+$('#imp').onchange=async e=>{try{const inc=JSON.parse(await e.target.files[0].text());const m=new Map(load().map(x=>[x.id,x]));for(const x of inc)if(x&&x.id&&(!m.has(x.id)||(x.atualizado||'')>(m.get(x.id).atualizado||'')))m.set(x.id,x);save([...m.values()]);alert('Importado. Total: '+m.size);render()}catch{alert('Arquivo inválido.')}};
+$('#apagar').onclick=()=>{if(confirm('Apagar todos os registros deste aparelho? Exporte antes.')){save([]);render()}};
+$('#links').innerHTML=Object.entries(ICP).map(([k,v])=>{const u=`https://automine.com.br/?seg=${k}&utm_source=prospeccao&utm_medium=presencial&utm_campaign=icp-${k}`;return `<p><b>${v}</b><br><code>${u}</code></p>`}).join('');
+f.data.valueAsDate=new Date();render();
+</script>
+</body>
+</html>

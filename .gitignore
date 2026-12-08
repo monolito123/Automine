@@ -10,3 +10,5 @@ __pycache__/
 node_modules/
 scripts/quality-static.json
 brand-upload-tmp/
+automine-prospeccao*.json
+automine-prospeccao*.csv

@@ -14,9 +14,9 @@ export async function onRequestPost({ request, env }) {
   if (await excedeuLimite(env, request, 'evento', Number(env.EVENT_LIMIT || 300))) return new Response(null, { status: 204 });
   const agora = new Date().toISOString();
   const pagina = curto(e.pagina, 180);
-  await env.DB.prepare('INSERT INTO eventos (dia, hora, evento, pagina, detalhe, variante, origem, midia, campanha, dispositivo, pais, ambiente, visita) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)')
+  await env.DB.prepare('INSERT INTO eventos (dia, hora, evento, pagina, detalhe, variante, origem, midia, campanha, dispositivo, pais, ambiente, visita, segmento) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)')
     .bind(agora.slice(0, 10), agora, e.evento, pagina && pagina.split('?')[0], curto(e.detalhe, 80), curto(e.variante, 40), curto(e.origem), curto(e.midia), curto(e.campanha),
-      dispositivo(request.headers.get('user-agent') || ''), request.cf?.country || null, ambiente(request), curto(e.visita, 40)).run();
+      dispositivo(request.headers.get('user-agent') || ''), request.cf?.country || null, ambiente(request), curto(e.visita, 40), ['odonto', 'transporte', 'advocacia'].includes(e.segmento) ? e.segmento : null).run();
   return new Response(null, { status: 204 });
 }
 export const onRequest = () => json(405, { erro: 'metodo_invalido' }, { allow: 'POST' });

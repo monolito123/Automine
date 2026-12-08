@@ -5,11 +5,13 @@
   const store = (k, v) => { try { if (v !== undefined) sessionStorage.setItem(k, v); return sessionStorage.getItem(k); } catch { return v || null; } };
   // Campanha: guarda a primeira origem da visita para atribuir leads e eventos posteriores.
   for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']) if (q.get(k)) store('am_' + k, q.get(k).slice(0, 180));
+  const SEGS = ['odonto', 'transporte', 'advocacia'];
+  if (SEGS.includes(q.get('seg'))) store('am_seg', q.get('seg'));
   const ref = document.referrer && new URL(document.referrer).hostname !== location.hostname ? new URL(document.referrer).hostname : '';
   if (!store('am_utm_source') && ref) store('am_utm_source', 'ref:' + ref);
   const visita = store('am_visita') || store('am_visita', (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)).slice(0, 12));
   const campanha = () => ({ origem: store('am_utm_source') || 'direto', midia: store('am_utm_medium') || '', campanha: store('am_utm_campaign') || '',
-    conteudo: store('am_utm_content') || '', termo: store('am_utm_term') || '' });
+    conteudo: store('am_utm_content') || '', termo: store('am_utm_term') || '', segmento: store('am_seg') || '' });
   const variante = () => (window.AUTOMINE_VARIANTE || 'controle');
   const enviar = (evento, detalhe) => {
     window.dataLayer = window.dataLayer || [];
@@ -17,7 +19,7 @@
     if (!(window.AUTOMINE_CONFIG || {}).analyticsEndpoint) return; // endpoint próprio desativado até a integração (Pages Functions)
     const c = campanha();
     const corpo = JSON.stringify({ evento, detalhe: detalhe == null ? '' : String(detalhe).slice(0, 80), pagina: location.pathname, variante: variante(),
-      origem: c.origem, midia: c.midia, campanha: c.campanha, visita });
+      origem: c.origem, midia: c.midia, campanha: c.campanha, segmento: c.segmento, visita });
     try { if (!navigator.sendBeacon('/api/evento', new Blob([corpo], { type: 'text/plain' }))) throw 0; }
     catch { fetch('/api/evento', { method: 'POST', body: corpo, headers: { 'content-type': 'text/plain' }, keepalive: true }).catch(() => {}); }
   };

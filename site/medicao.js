@@ -14,7 +14,7 @@
   const enviar = (evento, detalhe) => {
     window.dataLayer = window.dataLayer || [];
     window.dataLayer.push({ event: 'automine_' + evento, detalhe, variante: variante() });
-    if (location.protocol !== 'https:' && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') return;
+    if (!(window.AUTOMINE_CONFIG || {}).analyticsEndpoint) return; // endpoint próprio desativado até a integração (Pages Functions)
     const c = campanha();
     const corpo = JSON.stringify({ evento, detalhe: detalhe == null ? '' : String(detalhe).slice(0, 80), pagina: location.pathname, variante: variante(),
       origem: c.origem, midia: c.midia, campanha: c.campanha, visita });

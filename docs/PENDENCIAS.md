@@ -1,0 +1,18 @@
+# Automine — estado da produção e pendências
+
+## No ar
+- automine.com.br serve `site/` (Studio B) pelo Worker `automine`: `CLOUDFLARE_API_TOKEN=... python3 tools/deploy_cloudflare.py`.
+- Indexação liberada (robots.txt + sitemap.xml). DNS e e-mail (MX, SPF, DKIM, DMARC) inalterados.
+- Contato: o formulário prepara a mensagem e abre e-mail (vendas@automine.com.br) ou WhatsApp (+55 11 91146-8446). Registro direto desligado (`capture:false`).
+- Medição: Cloudflare Web Analytics (gratuito, sem cookies) injetado pela zona. Painel: Cloudflare → Analytics & Logs → Web Analytics.
+  O endpoint próprio de eventos (`site/medicao.js` → `/api/evento`) fica desligado até existir `analyticsEndpoint` em `site/config.js`.
+
+## Rollback
+Publicar uma versão anterior: `git checkout <commit> && python3 tools/deploy_cloudflare.py`. A landing anterior está em `legado/landing-2026-11/`.
+
+## Pendências (dependem do responsável)
+1. Dados do controlador para a política de privacidade definitiva (razão social, CNPJ, e-mail para titulares, retenção). Sem isso, a captura direta segue desligada.
+2. Captura de leads e eventos próprios: código pronto em `functions/` + D1 `automine-leads` + Turnstile. Exige migrar para Cloudflare Pages (conectar o GitHub no painel) ou portar as rotas para o Worker.
+3. Deploy automático: só após conectar o repositório ao Cloudflare Pages.
+4. Google Search Console: verificar o domínio (registro TXT no DNS, com autorização) e enviar o sitemap.
+5. O Worker `automine-bot` na conta não faz parte deste projeto; confirmar a origem.

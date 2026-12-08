@@ -50,8 +50,20 @@ TYPES = {
     ".webmanifest": "application/manifest+json; charset=utf-8",
 }
 
+BINDINGS = [
+    {"type": "d1", "name": "DB", "id": "121259a8-7377-44ab-9c63-61365888bcf8"},
+    {"type": "plain_text", "name": "CAPTURE_ENABLED", "text": os.environ.get("CAPTURE_ENABLED", "0")},
+    {"type": "plain_text", "name": "ANALYTICS_ENABLED", "text": "1"},
+    {"type": "plain_text", "name": "ALLOWED_ORIGINS", "text": "https://automine.com.br"},
+    {"type": "plain_text", "name": "REQUIRE_TURNSTILE", "text": "1"},
+    {"type": "plain_text", "name": "TURNSTILE_SITE_KEY", "text": "0x4AAAAAAGlUCX1LzZo2Fhoe"},
+]
+
 WORKER_TEMPLATE = """\
 {imports}
+import * as apiStatus from "./functions/api/status.js";
+import * as apiLeads from "./functions/api/leads.js";
+import * as apiEvento from "./functions/api/evento.js";
 
 const FILES = {{
 {entries}
@@ -72,8 +84,13 @@ function cacheControl(file, url, status) {{
 }}
 
 export default {{
-  async fetch(request) {{
+  async fetch(request, env) {{
     const url = new URL(request.url);
+    const api = {{ "/api/status": apiStatus, "/api/leads": apiLeads, "/api/evento": apiEvento }}[url.pathname];
+    if (api && url.hostname !== "www.{zone}") {{
+      const h = api["onRequest" + request.method[0] + request.method.slice(1).toLowerCase()] || api.onRequest;
+      return h({{ request, env }});
+    }}
     if (url.hostname === "www.{zone}") {{
       url.protocol = "https:";
       url.hostname = "{zone}";
@@ -170,8 +187,9 @@ def main() -> int:
     account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID") or zone["account"]["id"]
 
     worker_js = build_worker(files).encode()
-    metadata = json.dumps({"main_module": "worker.js", "compatibility_date": COMPATIBILITY_DATE}).encode()
+    metadata = json.dumps({"main_module": "worker.js", "compatibility_date": COMPATIBILITY_DATE, "keep_bindings": ["secret_text"], "bindings": BINDINGS}).encode()
     parts = [("metadata", "application/json", metadata), ("worker.js", "application/javascript+module", worker_js)]
+    parts += [(f.relative_to(ROOT).as_posix(), "application/javascript+module", f.read_bytes()) for f in sorted((ROOT / "functions").rglob("*.js"))]
     parts += [(f.relative_to(DIST).as_posix(), "application/octet-stream", f.read_bytes()) for f in files]
     body, ctype = multipart(parts)
     st, res = api("PUT", f"/accounts/{account_id}/workers/scripts/{WORKER_NAME}", body, ctype)

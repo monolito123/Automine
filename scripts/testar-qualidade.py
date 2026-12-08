@@ -13,7 +13,8 @@ for directory in ('site','homologacao-interna'):
    if selector=='link[rel=canonical]' and directory=='homologacao-interna' and (rel=='cases.html' or rel.startswith('cases/')):continue # casos privados não têm URL pública canônica
    if len(s.select(selector))!=1: errors.append([rel,selector])
   titles.append(s.title.get_text(strip=True)); d=s.select_one('meta[name=description]');descs.append(d.get('content','') if d else '')
-  if 'noindex' not in s.select_one('meta[name=robots]').get('content',''):errors.append([rel,'noindex'])
+  robots=s.select_one('meta[name=robots]')
+  if directory!='site' and (not robots or 'noindex' not in robots.get('content',''))):errors.append([rel,'noindex']) # site/ indexado desde 08/12/2026
   for el in s.select('input:not([type=hidden]),select,textarea'):
    if not(el.find_parent('label') or (el.get('id') and s.find('label',attrs={'for':el['id']})) or el.get('aria-label') or el.get('aria-labelledby')):errors.append([rel,'unlabelled field'])
   for el in s.select('[href],[src]'):
